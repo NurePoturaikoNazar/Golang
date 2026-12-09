@@ -1,0 +1,12 @@
+CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL UNIQUE CHECK(length(trim(name))>0),daily_rate REAL NOT NULL CHECK(daily_rate>0 AND daily_rate<=5.0)) STRICT;
+CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT,full_name TEXT NOT NULL CHECK(length(trim(full_name))>0),passport TEXT NOT NULL UNIQUE CHECK(length(trim(passport))>0),birth_date TEXT NOT NULL CHECK(length(birth_date)=10),phone TEXT NOT NULL CHECK(length(trim(phone))>0)) STRICT;
+CREATE TABLE employees (id INTEGER PRIMARY KEY AUTOINCREMENT,full_name TEXT NOT NULL CHECK(length(trim(full_name))>0),position TEXT NOT NULL CHECK(length(trim(position))>0)) STRICT;
+CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL CHECK(length(trim(name))>0),category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE RESTRICT,appraised_value REAL NOT NULL CHECK(appraised_value>0),condition TEXT NOT NULL CHECK(condition IN ('Відмінний','Добрий','Задовільний'))) STRICT;
+CREATE TABLE tickets (id INTEGER PRIMARY KEY AUTOINCREMENT,ticket_no TEXT NOT NULL UNIQUE CHECK(length(trim(ticket_no))>0),client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE RESTRICT,item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE RESTRICT,employee_id INTEGER NOT NULL REFERENCES employees(id) ON DELETE RESTRICT,loan_amount REAL NOT NULL CHECK(loan_amount>0),issue_date TEXT NOT NULL CHECK(length(issue_date)=10),due_date TEXT NOT NULL CHECK(length(due_date)=10 AND due_date>=issue_date),status TEXT NOT NULL CHECK(status IN ('Активний','Викуплено','Прострочено','Реалізовано'))) STRICT;
+CREATE TABLE payments (id INTEGER PRIMARY KEY AUTOINCREMENT,ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,op_type TEXT NOT NULL CHECK(op_type IN ('Сплата відсотків','Часткове погашення','Повний викуп','Реалізація')),amount REAL NOT NULL CHECK(amount>0),paid_at TEXT NOT NULL CHECK(length(paid_at)=10)) STRICT;
+CREATE INDEX idx_items_category ON items(category_id);
+CREATE INDEX idx_tickets_client ON tickets(client_id);
+CREATE INDEX idx_tickets_item ON tickets(item_id);
+CREATE INDEX idx_tickets_employee ON tickets(employee_id);
+CREATE INDEX idx_tickets_status ON tickets(status);
+CREATE INDEX idx_payments_ticket ON payments(ticket_id);
