@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lookout</title>
+<style>
+  :root { --paper:#e8e6df; --ink:#111; --mid:#6b6a65; --rule:#111; --sig:#d9480f; --white:#fff; }
+  * { box-sizing:border-box; border-radius:0; }
+  body { margin:0; font:13px/1.35 Arial, Helvetica, sans-serif; background:var(--paper); color:var(--ink); }
+  header { display:flex; align-items:stretch; border-bottom:2px solid var(--rule); background:var(--white); }
+  header h1 { margin:0; padding:8px 14px; font-size:16px; font-weight:700; background:var(--ink); color:var(--white); letter-spacing:1px; }
+  #conn { padding:8px 14px; font-family:Consolas, "Courier New", monospace; border-right:2px solid var(--rule); }
+  #conn.on { background:var(--white); }
+  #conn.off { background:var(--sig); color:var(--white); }
+  #clock { margin-left:auto; padding:8px 14px; font-family:Consolas, "Courier New", monospace; border-left:2px solid var(--rule); }
+  main { display:grid; grid-template-columns:minmax(320px, 3fr) minmax(340px, 2fr); gap:12px; padding:12px; align-items:start; }
+  @media (max-width: 900px) { main { grid-template-columns:1fr; } }
+  section.box { border:2px solid var(--rule); background:var(--white); margin-bottom:12px; }
+  section.box > h2 { margin:0; padding:4px 8px; font-size:12px; font-weight:700; background:var(--ink); color:var(--white); }
+  .pad { padding:8px; }
+  #stage { position:relative; width:100%; background:#000; line-height:0; border:2px solid var(--rule); }
+  #stage img, #stage canvas { width:100%; height:auto; display:block; min-height:120px; }
+  #overlay { position:absolute; left:0; top:0; height:100%; cursor:crosshair; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:8px; }
+  button, select, input { background:var(--white); color:var(--ink); border:2px solid var(--rule); padding:3px 9px; font:inherit; }
+  button { cursor:pointer; font-weight:700; }
+  button:hover { background:var(--ink); color:var(--white); }
+  button.active { background:var(--sig); border-color:var(--rule); color:var(--white); }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline:3px solid var(--sig); outline-offset:1px; }
+  table { width:100%; border-collapse:collapse; font-family:Consolas, "Courier New", monospace; font-size:12px; }
+  th, td { text-align:left; padding:3px 6px; border-bottom:1px solid var(--rule); }
+  th { font-family:Arial, Helvetica, sans-serif; font-weight:700; background:var(--paper); border-bottom:2px solid var(--rule); }
+  td.num, th.num { text-align:right; }
+  table.stats td:first-child { font-family:Arial, Helvetica, sans-serif; width:60%; }
+  .scroll { max-height:280px; overflow:auto; border-top:2px solid var(--rule); }
+  .scroll th { position:sticky; top:0; }
+  #msg { color:var(--sig); font-weight:700; min-height:1.3em; }
+  .legend { display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; font-size:12px; }
+  .legend i { display:inline-block; width:12px; height:12px; border:1px solid var(--rule); margin-right:5px; vertical-align:-2px; }
+  canvas.chart { width:100%; height:110px; display:block; background:var(--white); border:2px solid var(--rule); }
+  .key { display:flex; gap:14px; margin-top:6px; font-size:12px; }
+  .key i { display:inline-block; width:18px; height:3px; margin-right:5px; vertical-align:3px; }
+  tr.x td { color:var(--mid); }
+  td.act { width:1%; padding:1px 3px; }
+  td.act button { padding:0 7px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LOOKOUT</h1>
+  <span id="conn" class="off">CONNECTING</span>
+  <span id="clock"></span>
+</header>
+<main>
+  <div>
+    <section class="box">
+      <h2>Live video</h2>
+      <div class="pad">
+        <div class="row" id="tabs" style="margin:0 0 8px"></div>
+        <div id="stage"><img id="video" alt="video stream"><canvas id="overlay"></canvas></div>
+        <div class="legend">
+          <span><i style="background:#ff3cc8"></i>Counting line</span>
+          <span><i style="background:#3cffff"></i>Zone</span>
+          <span><i style="background:#ffa000"></i>Head</span>
+          <span><i style="background:#beff00"></i>Hands</span>
+          <span><i style="background:#fff"></i>Skeleton</span>
+        </div>
+      </div>
+    </section>
+    <section class="box">
+      <h2>Zone editor</h2>
+      <div class="pad">
+        <div class="row" style="margin:0">
+          <button id="mLine">Line</button>
+          <button id="mZone">Polygon</button>
+          <button id="bClose">Close polygon</button>
+          <button id="bClear">Clear</button>
+          <button id="bSave">Save</button>
+        </div>
+        <div id="msg"></div>
+      </div>
+    </section>
+    <section class="box">
+      <h2>Throughput</h2>
+      <div class="pad">
+        <canvas class="chart" id="chart" width="700" height="110"></canvas>
+        <div class="key"><span><i style="background:#111"></i>Detection FPS</span><span><i style="background:#d9480f"></i>Latency p95, ms</span></div>
+      </div>
+    </section>
+  </div>
+  <div>
+    <section class="box">
+      <h2>Statistics</h2>
+      <table class="stats">
+        <tbody>
+          <tr><td>Detection FPS</td><td class="num" id="kFps">-</td></tr>
+          <tr><td>Latency p95, ms</td><td class="num" id="kLat">-</td></tr>
+          <tr><td>Active tracks</td><td class="num" id="kTr">-</td></tr>
+          <tr><td>Dropped frames</td><td class="num" id="kDrop">-</td></tr>
+          <tr><td>Recovered panics</td><td class="num" id="kPan">-</td></tr>
+          <tr><td>Events</td><td class="num" id="kEv">-</td></tr>
+        </tbody>
+      </table>
+      <table style="border-top:2px solid var(--rule)">
+        <thead><tr><th>Line</th><th>Class</th><th class="num">In</th><th class="num">Out</th></tr></thead>
+        <tbody id="lines"></tbody>
+      </table>
+    </section>
+    <section class="box">
+      <h2>Sources</h2>
+      <table>
+        <thead><tr><th>ID</th><th>Spec</th><th>Status</th><th class="num">FPS</th><th></th></tr></thead>
+        <tbody id="sources"></tbody>
+      </table>
+      <div class="pad" style="border-top:2px solid var(--rule)">
+        <div class="row" style="margin:0">
+          <input id="newSpec" placeholder="synthetic, cam:0, file, rtsp://..." size="26">
+          <button id="bAdd">Add</button>
+        </div>
+      </div>
+    </section>
+    <section class="box">
+      <h2>Events</h2>
+      <div class="pad">
+        <div class="row" style="margin:0">
+          <select id="fClass"><option value="">All classes</option></select>
+          <select id="fType">
+            <option value="">All types</option>
+            <option>line_cross</option>
+            <option>zone_enter</option>
+            <option>zone_exit</option>
+            <option>dwell_exceeded</option>
+          </select>
+        </div>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Time</th><th>Type</th><th class="num">Track</th><th>Class</th><th>Rule</th><th>Dir</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let sources = [], current = null, rules = {lines: [], zones: []}, frameSize = {w: 640, h: 480};
+let mode = null, draft = [], events = [], hist = [];
+
+function toFrame(ev, el, w, h) {
+  const r = el.getBoundingClientRect();
+  return [Math.round((ev.clientX - r.left) * w / r.width), Math.round((ev.clientY - r.top) * h / r.height)];
+}
+const say = t => { $("msg").textContent = t || ""; };
+const api = async (path, opts) => {
+  const r = await fetch(path, opts);
+  if (!r.ok) { let e = {}; try { e = await r.json(); } catch (_) {} throw new Error(e.error || ("HTTP " + r.status)); }
+  return r.status === 204 ? null : r.json();
+};
+const cell = (tr, v, cls) => { const td = document.createElement("td"); td.textContent = v; if (cls) td.className = cls; tr.append(td); return td; };
+
+function tickClock() { $("clock").textContent = new Date().toLocaleTimeString("en-GB"); }
+setInterval(tickClock, 1000); tickClock();
+
+function renderTabs() {
+  $("tabs").replaceChildren(...sources.map(s => {
+    const b = document.createElement("button"); b.textContent = s.source_id; if (s.source_id === current) b.className = "active";
+    b.onclick = () => select(s.source_id); return b;
+  }));
+}
+function select(id) {
+  current = id; renderTabs();
+  $("video").src = id ? "/streams/" + encodeURIComponent(id) + ".mjpeg" : "";
+}
+function renderSources() {
+  $("sources").replaceChildren(...sources.map(s => {
+    const tr = document.createElement("tr");
+    cell(tr, s.source_id); cell(tr, s.spec); cell(tr, s.status + (s.error ? ": " + s.error : "")); cell(tr, s.capture_fps.toFixed(1), "num");
+    const td = cell(tr, "", "act"), b = document.createElement("button"); b.textContent = "X"; b.title = "Remove source";
+    b.onclick = async () => { try { await api("/api/sources/" + encodeURIComponent(s.source_id), {method: "DELETE"}); } catch (e) { say(e.message); } };
+    td.append(b); return tr; }));
+}
+function applyStats(o) {
+  const changed = JSON.stringify(sources.map(s => s.source_id)) !== JSON.stringify(o.sources.map(s => s.source_id));
+  sources = o.sources;
+  if (changed) { if (!sources.find(s => s.source_id === current)) select(sources[0] && sources[0].source_id); else renderTabs(); }
+  const cur = sources.find(s => s.source_id === current); if (cur && cur.width) frameSize = {w: cur.width, h: cur.height};
+  const t = o.total;
+  $("kFps").textContent = t.detect_fps.toFixed(1); $("kLat").textContent = t.latency_p95_ms.toFixed(1);
+  $("kTr").textContent = t.active_tracks; $("kDrop").textContent = t.dropped_frames;
+  $("kPan").textContent = t.panics_recovered; $("kEv").textContent = t.events;
+  $("lines").replaceChildren(...(t.lines || []).map(l => { const tr = document.createElement("tr");
+    cell(tr, l.line_id); cell(tr, l.class); cell(tr, l.in, "num"); cell(tr, l.out, "num"); return tr; }));
+  renderSources();
+  hist.push([t.detect_fps, t.latency_p95_ms]); if (hist.length > 120) hist.shift(); drawChart();
+}
+function drawChart() {
+  const c = $("chart"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height);
+  g.strokeStyle = "#c9c7c0"; g.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { const y = Math.round(i * c.height / 4) + 0.5; g.beginPath(); g.moveTo(0, y); g.lineTo(c.width, y); g.stroke(); }
+  g.lineWidth = 2; g.lineJoin = "miter";
+  [[0, "#111"], [1, "#d9480f"]].forEach(([k, col]) => {
+    const mx = Math.max(1, ...hist.map(h => h[k])); g.strokeStyle = col; g.beginPath();
+    hist.forEach((h, i) => { const x = i * c.width / 120, y = c.height - 8 - (h[k] / mx) * (c.height - 16); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
+  });
+}
+function addEvent(e) { events.unshift(e); if (events.length > 200) events.pop(); renderEvents(); }
+function renderEvents() {
+  const fc = $("fClass").value, ft = $("fType").value;
+  $("events").replaceChildren(...events.filter(e => (!fc || e.class === fc) && (!ft || e.type === ft)).slice(0, 60).map(e => {
+    const tr = document.createElement("tr");
+    cell(tr, new Date(e.time).toLocaleTimeString("en-GB")); cell(tr, e.type); cell(tr, e.track_id, "num");
+    cell(tr, e.class); cell(tr, e.rule_id || ""); cell(tr, e.direction || ""); return tr; }));
+  const seen = new Set([...$("fClass").options].map(o => o.value));
+  events.forEach(e => { if (!seen.has(e.class)) { seen.add(e.class); $("fClass").add(new Option(e.class, e.class)); } });
+}
+["fClass", "fType"].forEach(id => $(id).onchange = renderEvents);
+
+const ov = $("overlay");
+function drawOverlay() {
+  const w = $("video").clientWidth || 640, h = $("video").clientHeight || 480; ov.width = w; ov.height = h;
+  const g = ov.getContext("2d"), sx = w / frameSize.w, sy = h / frameSize.h; g.clearRect(0, 0, w, h);
+  g.strokeStyle = "#ff7a1a"; g.fillStyle = "#ff7a1a"; g.lineWidth = 2; g.lineJoin = "miter"; g.beginPath();
+  draft.forEach(([x, y], i) => { i ? g.lineTo(x * sx, y * sy) : g.moveTo(x * sx, y * sy); }); g.stroke();
+  draft.forEach(([x, y]) => g.fillRect(x * sx - 3, y * sy - 3, 6, 6));
+}
+ov.onclick = ev => {
+  if (!mode) return;
+  draft.push(toFrame(ev, ov, frameSize.w, frameSize.h)); say("");
+  if (mode === "line" && draft.length === 2) {
+    rules.lines.push({id: "line-" + (rules.lines.length + 1), a: draft[0], b: draft[1]}); draft = []; say("Line added. Press Save.");
+  }
+  drawOverlay();
+};
+function setMode(m) { mode = m; draft = []; $("mLine").className = m === "line" ? "active" : ""; $("mZone").className = m === "zone" ? "active" : ""; drawOverlay(); }
+$("mLine").onclick = () => setMode(mode === "line" ? null : "line");
+$("mZone").onclick = () => setMode(mode === "zone" ? null : "zone");
+$("bClose").onclick = () => {
+  if (mode !== "zone") return;
+  if (draft.length < 3) { say("A polygon needs at least 3 points."); return; }
+  rules.zones.push({id: "zone-" + (rules.zones.length + 1), polygon: draft, dwell_seconds: 5}); draft = []; drawOverlay(); say("Zone added. Press Save.");
+};
+$("bClear").onclick = () => { rules = {lines: [], zones: []}; draft = []; drawOverlay(); say("Rules cleared locally. Press Save."); };
+$("bSave").onclick = async () => {
+  if (draft.length) { say("Finish the current polygon (Close polygon) or clear it."); return; }
+  try { rules = await api("/api/zones", {method: "PUT", body: JSON.stringify(rules)}); say("Saved."); } catch (e) { say(e.message); }
+};
+$("bAdd").onclick = async () => {
+  const spec = $("newSpec").value.trim(); if (!spec) return;
+  try { await api("/api/sources", {method: "POST", body: JSON.stringify({spec})}); $("newSpec").value = ""; say(""); } catch (e) { say(e.message); }
+};
+
+async function init() {
+  try { rules = Object.assign({lines: [], zones: []}, await api("/api/zones")); rules.lines = rules.lines || []; rules.zones = rules.zones || []; } catch (e) { say(e.message); }
+  try { (await api("/api/events?limit=50")).reverse().forEach(e => events.push(e)); renderEvents(); } catch (_) {}
+  const es = new EventSource("/api/events/stream");
+  es.onopen = () => { $("conn").className = "on"; $("conn").textContent = "ONLINE"; };
+  es.onerror = () => { $("conn").className = "off"; $("conn").textContent = "RECONNECTING"; };
+  es.addEventListener("event", m => addEvent(JSON.parse(m.data)));
+  es.addEventListener("stats", m => applyStats(JSON.parse(m.data)));
+  window.addEventListener("resize", drawOverlay);
+}
+init();
+</script>
+</body>
+</html>

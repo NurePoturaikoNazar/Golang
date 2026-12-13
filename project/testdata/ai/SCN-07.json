@@ -1,0 +1,76 @@
+{
+  "id": "SCN-07",
+  "name": "Лише порожні кадри",
+  "category": "empty_frames",
+  "req": "REQ-TRK-01",
+  "status": "pending",
+  "reviewed_by": "",
+  "note": "Створено Claude Code під час розробки (не через gen-tests); очікує людського перегляду.",
+  "frames": [
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    },
+    {
+      "dets": null
+    }
+  ],
+  "expect": {
+    "min_ids": 0,
+    "max_ids": 0,
+    "classes": []
+  }
+}
