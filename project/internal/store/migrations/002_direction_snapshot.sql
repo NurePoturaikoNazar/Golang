@@ -1,0 +1,2 @@
+ALTER TABLE events ADD COLUMN direction     TEXT NOT NULL DEFAULT '';
+ALTER TABLE events ADD COLUMN snapshot_path TEXT NOT NULL DEFAULT '';
