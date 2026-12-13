@@ -1,13 +1,14 @@
-# секрети і дані (RULES.md, розділ 9)
 .env
 *.db
 *.db-wal
 *.db-shm
 snapshots/
 models/*.onnx
+models/*.pt
 /lookout.exe
 /lookout
+/lookout_gocv.exe
+testdata/video/
 testdata/ai/_raw/
 testdata/ai/_explain/
 *.out
-models/*.pt
