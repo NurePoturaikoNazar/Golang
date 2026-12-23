@@ -201,7 +201,9 @@ func (c *client) source(args []string) error {
 			return err
 		}
 		var s srcInfo
-		json.Unmarshal(b, &s)
+		if err := json.Unmarshal(b, &s); err != nil {
+			return failf(exitErr, "незрозуміла відповідь сервера: %v", err)
+		}
 		fmt.Fprintf(c.out, "додано джерело %s (%s)\n", s.SourceID, s.Spec)
 	case "list":
 		b, err := c.call("GET", "/api/sources", nil)
@@ -258,7 +260,9 @@ func (c *client) zones(args []string) error {
 			return err
 		}
 		var buf bytes.Buffer
-		json.Indent(&buf, b, "", "  ")
+		if err := json.Indent(&buf, b, "", "  "); err != nil {
+			return failf(exitErr, "незрозуміла відповідь сервера: %v", err)
+		}
 		fmt.Fprintln(c.out, buf.String())
 	case "set":
 		if len(c.pos) != 1 {
@@ -309,7 +313,9 @@ func (c *client) events(args []string) error {
 		if resp.StatusCode >= 400 {
 			b, _ := io.ReadAll(resp.Body)
 			var e struct{ Error, Code string }
-			json.Unmarshal(b, &e)
+			if json.Unmarshal(b, &e) != nil || e.Error == "" {
+				return failf(exitErr, "сервер відповів %s", resp.Status)
+			}
 			return failf(exitErr, "%s (%s)", e.Error, e.Code)
 		}
 		_, err = io.Copy(c.out, resp.Body)

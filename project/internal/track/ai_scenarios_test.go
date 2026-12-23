@@ -15,7 +15,7 @@ func runScenarios(t *testing.T, dir string) (ran int) {
 	}
 	include := os.Getenv("LOOKOUT_AI_INCLUDE_PENDING") == "1"
 	for _, s := range scs {
-		if s.Status != ai.Accepted && !(include && s.Status == ai.Pending) {
+		if s.Status != ai.Accepted && (!include || s.Status != ai.Pending) {
 			continue
 		}
 		for _, kind := range []string{"sort", "bytetrack"} {

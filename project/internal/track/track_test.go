@@ -135,13 +135,6 @@ func TestNewSORTValidation(t *testing.T) {
 	}
 }
 
-func run(tr Tracker, frames [][]detect.Detection) (last []Track) {
-	for _, f := range frames {
-		last = tr.Update(f, t0)
-	}
-	return
-}
-
 func TestSORTEmptyAndInvalid(t *testing.T) {
 	s, _ := NewSORT(DefaultConfig())
 	if got := s.Update(nil, t0); len(got) != 0 {

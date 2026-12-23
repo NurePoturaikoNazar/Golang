@@ -62,7 +62,7 @@ func TestGenerateWithFakeAPI(t *testing.T) {
 	arr = strings.ReplaceAll(arr, `"status":"pending","reviewed_by":""`, `"status":"accepted","reviewed_by":"ШІ"`)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "k" || r.URL.Path != "/v1/messages" {
-			http.Error(w, "bad", 401)
+			http.Error(w, "bad", http.StatusUnauthorized)
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"content": []map[string]string{{"type": "text", "text": arr}}})

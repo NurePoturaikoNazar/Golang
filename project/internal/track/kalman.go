@@ -98,11 +98,10 @@ func (a mat) inv() (mat, bool) {
 }
 
 type KalmanBox struct {
-	x       mat
-	p       mat
-	f, q    mat
-	h, r    mat
-	h1, f1t mat
+	x    mat
+	p    mat
+	f, q mat
+	h, r mat
 }
 
 func boxToZ(b detect.Box) mat {

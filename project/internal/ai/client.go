@@ -59,7 +59,7 @@ func (c *Client) Complete(ctx context.Context, system, user string) (text string
 	defer resp.Body.Close()
 	respBody, _ = io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if resp.StatusCode != 200 {
-		return "", reqBody, respBody, fmt.Errorf("Anthropic API: HTTP %d: %s", resp.StatusCode, firstLine(string(respBody)))
+		return "", reqBody, respBody, fmt.Errorf("помилка Anthropic API: HTTP %d: %s", resp.StatusCode, firstLine(string(respBody)))
 	}
 	var out struct {
 		Content []struct{ Type, Text string } `json:"content"`

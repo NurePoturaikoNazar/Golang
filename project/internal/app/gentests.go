@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -123,7 +124,9 @@ func GenTests(args []string, stdout, stderr io.Writer) int {
 				return fail(err)
 			}
 			dir := filepath.Join(*out, "_explain")
-			os.MkdirAll(dir, 0o755)
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return fail(err)
+			}
 			if err := os.WriteFile(filepath.Join(dir, s.ID+".md"), []byte(text), 0o644); err != nil {
 				return fail(err)
 			}
@@ -139,10 +142,12 @@ func GenTests(args []string, stdout, stderr io.Writer) int {
 	}
 	ok, rejected, reqBody, respBody, err := ai.Generate(ctx, client, reqText, *req, *n)
 	raw := filepath.Join(*out, "_raw")
-	os.MkdirAll(raw, 0o755)
 	stamp := time.Now().Format("20060102-150405")
-	os.WriteFile(filepath.Join(raw, stamp+"-request.json"), reqBody, 0o644)
-	os.WriteFile(filepath.Join(raw, stamp+"-response.json"), respBody, 0o644)
+	if werr := errors.Join(os.MkdirAll(raw, 0o755),
+		os.WriteFile(filepath.Join(raw, stamp+"-request.json"), reqBody, 0o644),
+		os.WriteFile(filepath.Join(raw, stamp+"-response.json"), respBody, 0o644)); werr != nil {
+		fmt.Fprintln(stderr, "попередження: запит і відповідь не збережено:", werr)
+	}
 	if err != nil {
 		return fail(err)
 	}

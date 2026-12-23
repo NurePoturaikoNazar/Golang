@@ -62,7 +62,7 @@ func (s *Scenario) Check(o Outcome) error {
 	}
 	want := append([]string(nil), e.Classes...)
 	sort.Strings(want)
-	if fmt.Sprint(want) != fmt.Sprint(o.Classes) && !(len(want) == 0 && len(o.Classes) == 0) {
+	if fmt.Sprint(want) != fmt.Sprint(o.Classes) && (len(want) != 0 || len(o.Classes) != 0) {
 		return fmt.Errorf("класи треків: %v, очікувалось %v", o.Classes, want)
 	}
 	if e.Rejected != nil && o.Rejected != *e.Rejected {

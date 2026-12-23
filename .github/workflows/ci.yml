@@ -6,11 +6,16 @@ jobs:
     defaults: { run: { working-directory: project } }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-go@v5
         with: { go-version-file: project/go.mod }
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
+      - name: golangci-lint
+        run: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+      - name: gitleaks
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --no-banner --redact ..
       - run: go test -race -coverprofile=cover.out ./...
       - run: go build ./...
       - run: CGO_ENABLED=0 go build ./internal/store
