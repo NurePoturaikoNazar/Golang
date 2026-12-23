@@ -70,6 +70,7 @@ type Engine struct {
 	rules *RuleSet
 	hyst  float64
 	heat  *Heatmap
+	last  time.Time
 
 	lines map[stKey]*lineSt
 	zones map[stKey]*zoneSt
@@ -88,8 +89,20 @@ func (e *Engine) event(t EventType, fi FrameInfo, tr track.Track, rule, dir stri
 		Class: tr.Class, RuleID: rule, Direction: dir, FrameSeq: fi.Seq, Confidence: tr.Conf}
 }
 
+func (e *Engine) frameGap(ts time.Time) float64 {
+	dt := 0.0
+	if !e.last.IsZero() {
+		dt = min(max(ts.Sub(e.last).Seconds(), 0), 1)
+	}
+	if ts.After(e.last) {
+		e.last = ts
+	}
+	return dt
+}
+
 func (e *Engine) Process(fi FrameInfo, tracks []track.Track) []Event {
 	rules := e.rules.Get()
+	dt := e.frameGap(fi.Time)
 	var evs []Event
 	present := make(map[int64]bool, len(tracks))
 	for _, tr := range tracks {
@@ -99,7 +112,7 @@ func (e *Engine) Process(fi FrameInfo, tracks []track.Track) []Event {
 		}
 		cx, cy := tr.Box.Center()
 		pt := Point{cx, cy}
-		e.heat.Add(cx, cy, fi.Width, fi.Height, fi.Time)
+		e.heat.Add(cx, cy, fi.Width, fi.Height, dt)
 		for _, l := range rules.Lines {
 			evs = append(evs, e.line(fi, tr, l, pt)...)
 		}

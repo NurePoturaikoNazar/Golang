@@ -6,14 +6,12 @@ import (
 	"image/png"
 	"io"
 	"sync"
-	"time"
 )
 
 type Heatmap struct {
 	mu   sync.Mutex
 	n    int
 	grid [][]float64
-	last time.Time
 }
 
 func NewHeatmap(n int) *Heatmap {
@@ -27,19 +25,12 @@ func NewHeatmap(n int) *Heatmap {
 	return &Heatmap{n: n, grid: g}
 }
 
-func (h *Heatmap) Add(cx, cy float64, w, ht int, ts time.Time) {
+func (h *Heatmap) Add(cx, cy float64, w, ht int, dt float64) {
 	if h == nil || w <= 0 || ht <= 0 {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	dt := 0.0
-	if !h.last.IsZero() {
-		dt = min(ts.Sub(h.last).Seconds(), 1)
-	}
-	if ts.After(h.last) {
-		h.last = ts
-	}
 	x, y := int(cx/float64(w)*float64(h.n)), int(cy/float64(ht)*float64(h.n))
 	if x < 0 || y < 0 || x >= h.n || y >= h.n {
 		return

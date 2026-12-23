@@ -147,8 +147,8 @@ func TestEventJSON(t *testing.T) {
 
 func TestHeatmap(t *testing.T) {
 	h := NewHeatmap(4)
-	h.Add(10, 10, 100, 100, base)
-	h.Add(10, 10, 100, 100, base.Add(500*time.Millisecond))
+	h.Add(10, 10, 100, 100, 0)
+	h.Add(10, 10, 100, 100, 0.5)
 	if v := h.Snapshot()[0][0]; v < 0.49 || v > 0.51 {
 		t.Fatalf("час у клітинці: %v", v)
 	}
@@ -169,5 +169,21 @@ func TestRuleSetHotSwap(t *testing.T) {
 	rs.Set(&Rules{Lines: []Line{vline}})
 	if len(rs.Get().Lines) != 1 {
 		t.Fatal("Set")
+	}
+}
+
+func TestHeatmapCountsEveryTrack(t *testing.T) {
+	h := NewHeatmap(4)
+	e := NewEngine(NewRuleSet(nil), 3, h)
+	fi := FrameInfo{SourceID: "s", Width: 400, Height: 400}
+	for i := 0; i < 3; i++ {
+		fi.Time = base.Add(time.Duration(i) * 500 * time.Millisecond)
+		e.Process(fi, []track.Track{tr(1, 50, 50), tr(2, 150, 150), tr(3, 350, 350)})
+	}
+	g := h.Snapshot()
+	for _, c := range []int{0, 1, 3} {
+		if v := g[c][c]; v < 0.99 || v > 1.01 {
+			t.Fatalf("клітинка %d: %v с замість 1", c, v)
+		}
 	}
 }
