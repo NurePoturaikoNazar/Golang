@@ -12,3 +12,5 @@ testdata/video/
 testdata/ai/_raw/
 testdata/ai/_explain/
 *.out
+/lookout_gocv
+.venv/
