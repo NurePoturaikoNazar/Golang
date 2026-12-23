@@ -6,31 +6,36 @@ import (
 	"image/color"
 	"image/draw"
 	"image/jpeg"
+	"strconv"
 
 	"lookout/internal/analytics"
 	"lookout/internal/detect"
 	"lookout/internal/track"
 )
 
-var digits = [10][5]uint8{
-	{7, 5, 5, 5, 7}, {2, 6, 2, 2, 7}, {7, 1, 7, 4, 7}, {7, 1, 7, 1, 7}, {5, 5, 7, 1, 1},
-	{7, 4, 7, 1, 7}, {7, 4, 7, 5, 7}, {7, 1, 1, 1, 1}, {7, 5, 7, 5, 7}, {7, 5, 7, 1, 7},
+var glyphs = map[rune][5]uint8{
+	'0': {7, 5, 5, 5, 7}, '1': {2, 6, 2, 2, 7}, '2': {7, 1, 7, 4, 7}, '3': {7, 1, 7, 1, 7}, '4': {5, 5, 7, 1, 1},
+	'5': {7, 4, 7, 1, 7}, '6': {7, 4, 7, 5, 7}, '7': {7, 1, 1, 1, 1}, '8': {7, 5, 7, 5, 7}, '9': {7, 5, 7, 1, 7},
+	'A': {2, 5, 7, 5, 5}, 'C': {3, 4, 4, 4, 3}, 'D': {6, 5, 5, 5, 6}, 'E': {7, 4, 6, 4, 7}, 'F': {7, 4, 6, 4, 4},
+	'H': {5, 5, 7, 5, 5}, 'L': {4, 4, 4, 4, 7}, 'N': {6, 5, 5, 5, 5}, 'O': {2, 5, 5, 5, 2}, 'P': {6, 5, 6, 4, 4},
+	'S': {3, 4, 2, 1, 6}, 'T': {7, 2, 2, 2, 2}, 'U': {5, 5, 5, 5, 7}, 'X': {5, 5, 2, 5, 5}, '/': {1, 1, 2, 4, 4},
 }
 
-func drawNumber(img *image.RGBA, x, y int, n int64, c color.RGBA) {
-	s := []byte{}
-	for ; n > 0 || len(s) == 0; n /= 10 {
-		s = append([]byte{byte(n % 10)}, s...)
-	}
-	for i, d := range s {
-		for r := 0; r < 5; r++ {
+func drawText(img *image.RGBA, x, y int, text string, c color.RGBA) {
+	for i, ch := range text {
+		for r, bits := range glyphs[ch] {
 			for col := 0; col < 3; col++ {
-				if digits[d][r]>>(2-col)&1 == 1 {
+				if bits>>(2-col)&1 == 1 {
 					fillRect(img, image.Rect(x+(i*4+col)*2, y+r*2, x+(i*4+col)*2+2, y+r*2+2), c)
 				}
 			}
 		}
 	}
+}
+
+func drawLabel(img *image.RGBA, x, y int, text string, c color.RGBA) {
+	fillRect(img, image.Rect(x, y, x+len(text)*8+4, y+16), c)
+	drawText(img, x+3, y+3, text, color.RGBA{255, 255, 255, 255})
 }
 
 func fillRect(img *image.RGBA, r image.Rectangle, c color.RGBA) {
@@ -77,12 +82,16 @@ func abs(a int) int {
 
 var palette = []color.RGBA{{255, 80, 80, 255}, {80, 255, 120, 255}, {80, 180, 255, 255}, {255, 220, 60, 255}, {230, 100, 255, 255}}
 
-func renderJPEG(src image.Image, tracks []track.Track, rules *analytics.Rules) []byte {
+func renderJPEG(tf trackedFrame, rules *analytics.Rules, privacy bool) []byte {
+	src := tf.frame.Img
 	if src == nil {
 		return nil
 	}
 	img := image.NewRGBA(src.Bounds())
 	draw.Draw(img, img.Bounds(), src, src.Bounds().Min, draw.Src)
+	if privacy {
+		hideHeads(img, tf.dets, tf.tracks)
+	}
 	white := color.RGBA{255, 255, 255, 255}
 	for _, l := range rules.Lines {
 		drawLine(img, int(l.A[0]), int(l.A[1]), int(l.B[0]), int(l.B[1]), color.RGBA{255, 60, 200, 255})
@@ -93,14 +102,27 @@ func renderJPEG(src image.Image, tracks []track.Track, rules *analytics.Rules) [
 			drawLine(img, int(a[0]), int(a[1]), int(b[0]), int(b[1]), color.RGBA{60, 255, 255, 255})
 		}
 	}
-	for _, t := range tracks {
+	for _, t := range tf.tracks {
 		c := palette[int(t.ID)%len(palette)]
 		if t.State == track.Lost {
 			c = color.RGBA{150, 150, 150, 255}
 		}
 		r := image.Rect(int(t.Box.X), int(t.Box.Y), int(t.Box.X+t.Box.W), int(t.Box.Y+t.Box.H))
+		o := tf.over[t.ID]
+		for i := 1; i < len(o.Trail); i++ {
+			a, b := o.Trail[i-1], o.Trail[i]
+			drawLine(img, int(a[0]), int(a[1]), int(b[0]), int(b[1]), c)
+		}
+		if o.Label != "" {
+			c = alertColor
+			drawLabel(img, max(r.Min.X, 0), min(r.Max.Y+2, img.Bounds().Max.Y-16), o.Label, c)
+		}
 		strokeRect(img, r, c)
-		drawNumber(img, r.Min.X+3, r.Min.Y-14, t.ID, white)
+		id := strconv.FormatInt(t.ID, 10)
+		drawText(img, r.Min.X+3, r.Min.Y-14, id, white)
+		if o.Speed >= 10 && t.TimeSinceUpdate == 0 {
+			drawText(img, r.Min.X+3+8*(len(id)+1), r.Min.Y-14, strconv.Itoa(int(o.Speed))+"PX/S", c)
+		}
 		if t.State == track.Confirmed && t.TimeSinceUpdate <= 2 {
 			drawPose(img, t)
 		}
@@ -114,6 +136,7 @@ func renderJPEG(src image.Image, tracks []track.Track, rules *analytics.Rules) [
 
 var (
 	skeletonEdges = [][2]int{{5, 7}, {7, 9}, {6, 8}, {8, 10}, {5, 6}, {5, 11}, {6, 12}, {11, 12}, {11, 13}, {13, 15}, {12, 14}, {14, 16}}
+	alertColor    = color.RGBA{230, 40, 30, 255}
 	headColor     = color.RGBA{255, 160, 0, 255}
 	handColor     = color.RGBA{190, 255, 0, 255}
 	boneColor     = color.RGBA{255, 255, 255, 255}

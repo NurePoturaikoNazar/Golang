@@ -286,7 +286,7 @@ func (c *client) events(args []string) error {
 	fs := c.flags("events", "lookout events [--since 1h] [--class person] [--type line_cross] [--source ID] [--limit N] [--format table|json|csv]")
 	since := fs.String("since", "", "тривалість (1h) або час RFC3339")
 	class := fs.String("class", "", "клас об'єкта")
-	typ := fs.String("type", "", "line_cross|zone_enter|zone_exit|dwell_exceeded")
+	typ := fs.String("type", "", "тип події: line_cross, zone_enter, zone_exit, dwell_exceeded, hand_raised, sos, hand_at_face, fall, speed_exceeded, zone_crowded")
 	srcID := fs.String("source", "", "ID джерела")
 	limit := fs.Int("limit", 0, "кількість найновіших подій (0 = типово)")
 	format := fs.String("format", "table", "table|json|csv")
@@ -381,6 +381,15 @@ func (c *client) stats(args []string) error {
 	for _, l := range o.Total.Lines {
 		fmt.Fprintf(c.out, "лінія %-10s %-8s in=%d out=%d\n", l.LineID, l.Class, l.In, l.Out)
 	}
+	for _, s := range o.Sources {
+		for _, z := range s.Zones {
+			limit := ""
+			if z.Max > 0 {
+				limit = fmt.Sprintf(" (ліміт %d)", z.Max)
+			}
+			fmt.Fprintf(c.out, "зона %-10s %-8s людей=%d%s\n", z.ZoneID, s.SourceID, z.People, limit)
+		}
+	}
 	fmt.Fprintf(c.out, "втрачено подій: %d, помилок sink: %d, горутин: %d\n", o.Lost, o.Sink, o.Gor)
 	return nil
 }
@@ -402,6 +411,11 @@ type stat struct {
 		In     int    `json:"in"`
 		Out    int    `json:"out"`
 	} `json:"lines"`
+	Zones []struct {
+		ZoneID string `json:"zone_id"`
+		People int    `json:"people"`
+		Max    int    `json:"max"`
+	} `json:"zones"`
 }
 
 const bashCompletion = `_lookout() {

@@ -26,14 +26,12 @@ const (
 	closeGrace = 2 * time.Second
 )
 
-var known = []analytics.EventType{analytics.LineCross, analytics.ZoneEnter, analytics.ZoneExit, analytics.DwellExceeded}
-
 func ParseTypes(names []string) ([]analytics.EventType, error) {
 	out := []analytics.EventType{}
 	for _, n := range names {
 		t := analytics.EventType(n)
-		if !slices.Contains(known, t) {
-			return nil, fmt.Errorf("alarm-on: невідомий тип події %q, допустимі: %v: %w", n, known, errs.ErrInvalidConfig)
+		if !slices.Contains(analytics.EventTypes, t) {
+			return nil, fmt.Errorf("alarm-on: невідомий тип події %q, допустимі: %v: %w", n, analytics.EventTypes, errs.ErrInvalidConfig)
 		}
 		if !slices.Contains(out, t) {
 			out = append(out, t)

@@ -38,8 +38,11 @@ var Keys = []Key{
 	{"hysteresis", "15", "мертва зона навколо лінії в пікселях: дрібне тремтіння не дає подій line_cross"},
 	{"heatmap", "16", "розмір сітки heatmap"},
 	{"retention-days", "0", "видаляти події старші за N днів (0 = не видаляти)"},
+	{"behavior", "on", "аналіз поведінки: жести, падіння, швидкість, ліміт людей у зоні (on|off)"},
+	{"speed-limit", "0", "поріг швидкості в px/с для події speed_exceeded (0 = вимкнено)"},
+	{"privacy", "off", "пікселізувати голови людей у відео і на знімках (on|off)"},
 	{"snapshots", "", "папка для JPEG-знімків подій; порожньо — знімки вимкнено"},
-	{"alarm-on", "zone_enter,dwell_exceeded", "типи подій, що вмикають тривогу: line_cross, zone_enter, zone_exit, dwell_exceeded"},
+	{"alarm-on", "zone_enter,dwell_exceeded,sos,fall,zone_crowded", "типи подій, що вмикають тривогу (перелік типів у docs/api.md)"},
 	{"webhook", "", "адреса, куди надсилати тривоги (POST JSON); краще LOOKOUT_WEBHOOK"},
 	{"log-level", "info", "debug|info|warn|error"},
 	{"log-format", "text", "text|json"},
@@ -127,6 +130,12 @@ func fileValue(v any) string {
 		}
 		return strings.Join(parts, ",")
 	}
+	if b, ok := v.(bool); ok {
+		if b {
+			return "on"
+		}
+		return "off"
+	}
 	return fmt.Sprint(v)
 }
 
@@ -164,6 +173,14 @@ func (c *Config) validate() error {
 	}
 	if h, err := strconv.ParseFloat(c.vals["hysteresis"], 64); err != nil || h < 0 {
 		return bad("hysteresis=%q має бути числом ≥ 0 (джерело: %s)", c.vals["hysteresis"], c.src["hysteresis"])
+	}
+	if v, err := strconv.ParseFloat(c.vals["speed-limit"], 64); err != nil || !(v >= 0) {
+		return bad("speed-limit=%q має бути числом ≥ 0 (джерело: %s)", c.vals["speed-limit"], c.src["speed-limit"])
+	}
+	for _, k := range []string{"behavior", "privacy"} {
+		if v := c.vals[k]; v != "on" && v != "off" {
+			return bad("%s=%q: on або off (джерело: %s)", k, v, c.src[k])
+		}
 	}
 	if c.Int("imgsz") < 32 || c.Int("imgsz")%32 != 0 {
 		return bad("imgsz=%q має бути кратним 32 (джерело: %s)", c.vals["imgsz"], c.src["imgsz"])

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"lookout/internal/analytics"
+	"lookout/internal/behavior"
 	"lookout/internal/capture"
 	"lookout/internal/detect"
 	"lookout/internal/errs"
@@ -38,6 +39,7 @@ type Stats struct {
 	Width           int                   `json:"width"`
 	Height          int                   `json:"height"`
 	Lines           []analytics.LineCount `json:"lines"`
+	Zones           []behavior.Occupancy  `json:"zones"`
 }
 
 type panicError struct {
@@ -79,7 +81,9 @@ type result struct {
 
 type trackedFrame struct {
 	frame  capture.Frame
+	dets   []detect.Detection
 	tracks []track.Track
+	over   map[int64]behavior.Overlay
 }
 
 type Source struct {
@@ -91,6 +95,7 @@ type Source struct {
 	heat     *analytics.Heatmap
 	latest   *Latest
 	snaps    *snapshotter
+	beh      *behavior.Engine
 	lat      *store.Ring[time.Duration]
 
 	cancel   context.CancelFunc
@@ -148,11 +153,15 @@ func (s *Source) Stats() Stats {
 	if lines == nil {
 		lines = []analytics.LineCount{}
 	}
+	zones := []behavior.Occupancy{}
+	if s.beh != nil {
+		zones = s.beh.Occupancy()
+	}
 	return Stats{SourceID: s.id, Spec: s.spec, Status: st, Error: em,
 		CaptureFPS: math.Float64frombits(s.capFPS.Load()), DetectFPS: math.Float64frombits(s.detFPS.Load()),
 		LatencyAvgMs: sum, LatencyP50Ms: p50, LatencyP95Ms: p95, ActiveTracks: int(s.active.Load()),
 		DroppedFrames: s.queue.Dropped(), PanicsRecovered: s.panics.Load(), Frames: s.captured.Load(), Detected: s.detected.Load(),
-		Events: s.events.Load(), Width: int(s.width.Load()), Height: int(s.height.Load()), Lines: lines}
+		Events: s.events.Load(), Width: int(s.width.Load()), Height: int(s.height.Load()), Lines: lines, Zones: zones}
 }
 
 func (s *Source) Stop() {
@@ -209,6 +218,10 @@ func (m *Manager) startSource(id, spec string, src capture.Source, dets []detect
 		eng: analytics.NewEngine(cfg.Rules, cfg.Hysteresis, heat), heat: heat, latest: newLatest(), snaps: newSnapshotter(cfg.SnapshotDir, cfg.SnapshotEvery),
 		lat: store.NewRing[time.Duration](1024), cancel: cancel, finished: make(chan struct{}), status: "running"}
 
+	if !cfg.NoBehavior {
+		s.beh = behavior.NewEngine(behavior.Config{SpeedLimit: cfg.SpeedLimit})
+	}
+
 	results := make(chan msg, cfg.Workers*2+4)
 	ordered := make(chan result, 8)
 	tracked := make(chan trackedFrame, 8)
@@ -230,7 +243,7 @@ func (m *Manager) startSource(id, spec string, src capture.Source, dets []detect
 		tr := cfg.NewTracker()
 		for r := range ordered {
 			s.detected.Add(1)
-			tracked <- trackedFrame{r.frame, tr.Update(r.dets, r.frame.Time)}
+			tracked <- trackedFrame{frame: r.frame, dets: r.dets, tracks: tr.Update(r.dets, r.frame.Time)}
 		}
 	})
 
@@ -238,7 +251,7 @@ func (m *Manager) startSource(id, spec string, src capture.Source, dets []detect
 		defer close(render)
 		defer close(s.finished)
 		for tf := range tracked {
-			s.analyze(tf)
+			s.analyze(&tf)
 			select {
 			case render <- tf:
 			default:
@@ -250,7 +263,7 @@ func (m *Manager) startSource(id, spec string, src capture.Source, dets []detect
 	s.go_(func() {
 		for tf := range render {
 			if s.latest.viewers.Load() > 0 {
-				if b := renderJPEG(tf.frame.Img, tf.tracks, cfg.Rules.Get()); b != nil {
+				if b := renderJPEG(tf, cfg.Rules.Get(), cfg.Privacy); b != nil {
 					s.latest.Set(b)
 				}
 			}
@@ -375,9 +388,15 @@ func (s *Source) reorderLoop(results <-chan msg, ordered chan<- result) {
 	}
 }
 
-func (s *Source) analyze(tf trackedFrame) {
+func (s *Source) analyze(tf *trackedFrame) {
 	f := tf.frame
-	evs := s.eng.Process(analytics.FrameInfo{SourceID: s.id, Seq: f.Seq, Time: f.Time, Width: f.Width, Height: f.Height}, tf.tracks)
+	fi := analytics.FrameInfo{SourceID: s.id, Seq: f.Seq, Time: f.Time, Width: f.Width, Height: f.Height}
+	evs := s.eng.Process(fi, tf.tracks)
+	if s.beh != nil {
+		var more []analytics.Event
+		more, tf.over = s.beh.Process(fi, tf.tracks, s.m.cfg.Rules.Get().Zones)
+		evs = append(evs, more...)
+	}
 	n := 0
 	for _, t := range tf.tracks {
 		if t.State == track.Confirmed {
@@ -390,7 +409,7 @@ func (s *Source) analyze(tf trackedFrame) {
 		s.events.Add(1)
 		if s.snaps.wants(e) {
 			if jpeg == nil {
-				jpeg = renderJPEG(f.Img, tf.tracks, s.m.cfg.Rules.Get())
+				jpeg = renderJPEG(*tf, s.m.cfg.Rules.Get(), s.m.cfg.Privacy)
 			}
 			path, err := s.snaps.save(e, jpeg)
 			if err != nil {

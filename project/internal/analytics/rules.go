@@ -24,7 +24,10 @@ type Zone struct {
 	Name         string  `json:"name,omitempty"`
 	Polygon      []Point `json:"polygon"`
 	DwellSeconds float64 `json:"dwell_seconds,omitempty"`
+	MaxPeople    int     `json:"max_people,omitempty"`
 }
+
+func (z Zone) Contains(p Point) bool { return pointInPolygon(p, z.Polygon) }
 
 type Rules struct {
 	Lines []Line `json:"lines"`
@@ -70,6 +73,8 @@ func (r *Rules) Validate() error {
 			return bad("zones[%d].polygon (%s): потрібно ≥ 3 вершин, є %d", i, z.ID, len(z.Polygon))
 		case z.DwellSeconds < 0:
 			return bad("zones[%d].dwell_seconds (%s) від'ємний", i, z.ID)
+		case z.MaxPeople < 0:
+			return bad("zones[%d].max_people (%s) від'ємний", i, z.ID)
 		case selfIntersects(z.Polygon):
 			return bad("zones[%d].polygon (%s): полігон самоперетинається", i, z.ID)
 		}

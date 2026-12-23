@@ -114,7 +114,7 @@ func TestPipelineSurvivesHangingWebhook(t *testing.T) {
 	}))
 	defer ts.Close()
 	w := hook(t, ts.URL)
-	w.types = known
+	w.types = analytics.EventTypes
 	mem := store.NewMemorySink(1000)
 	rules := analytics.NewRuleSet(&analytics.Rules{Lines: []analytics.Line{{ID: "mid", A: analytics.Point{320, 0}, B: analytics.Point{320, 480}}}})
 	m, err := pipeline.NewManager(context.Background(), pipeline.Config{Workers: 2, Log: quiet, Rules: rules,

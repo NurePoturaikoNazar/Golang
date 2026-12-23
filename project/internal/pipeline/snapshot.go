@@ -12,6 +12,14 @@ import (
 type snapKey struct {
 	track int64
 	typ   analytics.EventType
+	rule  string
+}
+
+func keyOf(e analytics.Event) snapKey {
+	if e.TrackID != 0 {
+		return snapKey{track: e.TrackID, typ: e.Type}
+	}
+	return snapKey{typ: e.Type, rule: e.RuleID}
 }
 
 type snapshotter struct {
@@ -33,7 +41,7 @@ func (s *snapshotter) wants(e analytics.Event) bool {
 			delete(s.last, k)
 		}
 	}
-	_, recent := s.last[snapKey{e.TrackID, e.Type}]
+	_, recent := s.last[keyOf(e)]
 	return !recent
 }
 
@@ -48,6 +56,6 @@ func (s *snapshotter) save(e analytics.Event, jpeg []byte) (string, error) {
 	if err := os.WriteFile(path, jpeg, 0o600); err != nil {
 		return "", err
 	}
-	s.last[snapKey{e.TrackID, e.Type}] = e.Time
+	s.last[keyOf(e)] = e.Time
 	return path, nil
 }

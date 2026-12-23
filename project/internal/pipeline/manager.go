@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"lookout/internal/analytics"
+	"lookout/internal/behavior"
 	"lookout/internal/capture"
 	"lookout/internal/detect"
 	"lookout/internal/errs"
@@ -38,6 +39,9 @@ type Config struct {
 	ReorderTimeout time.Duration
 	EventTimeout   time.Duration
 	SnapshotDir    string
+	NoBehavior     bool
+	SpeedLimit     float64
+	Privacy        bool
 	SnapshotEvery  time.Duration
 	OpenSource     func(spec, id string) (capture.Source, error)
 	Log            *slog.Logger
@@ -271,7 +275,7 @@ func (m *Manager) sinkErrors() int64 {
 
 func (m *Manager) Stats() Overview {
 	o := Overview{Sources: []Stats{}, LostEvents: m.lost.Load(), SinkErrors: m.sinkErrors(), Goroutines: runtime.NumGoroutine()}
-	o.Total = Stats{SourceID: "total", Status: "running", Lines: []analytics.LineCount{}}
+	o.Total = Stats{SourceID: "total", Status: "running", Lines: []analytics.LineCount{}, Zones: []behavior.Occupancy{}}
 	for _, s := range m.Sources() {
 		st := s.Stats()
 		o.Sources = append(o.Sources, st)

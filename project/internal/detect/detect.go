@@ -129,10 +129,21 @@ func (m *MockDetector) Detect(ctx context.Context, f capture.Frame) ([]Detection
 				c = 0.3
 			}
 			j := func() float64 { return (rng.Float64()*2 - 1) * m.Jitter }
-			dets = append(dets, Detection{Class: t.Class, Conf: c, Box: Box{t.X + j(), t.Y + j(), t.W, t.H}})
+			dets = append(dets, Detection{Class: t.Class, Conf: c, Box: Box{t.X + j(), t.Y + j(), t.W, t.H}, Points: keypoints(t.Points)})
 		}
 	}
 	return m.Filter.Apply(dets), nil
+}
+
+func keypoints(p [][3]float64) []Keypoint {
+	if len(p) == 0 {
+		return nil
+	}
+	out := make([]Keypoint, len(p))
+	for i, k := range p {
+		out[i] = Keypoint{X: k[0], Y: k[1], V: k[2]}
+	}
+	return out
 }
 
 func (m *MockDetector) Close() error { return m.BaseDetector.Close() }

@@ -17,7 +17,15 @@ const (
 	ZoneEnter     EventType = "zone_enter"
 	ZoneExit      EventType = "zone_exit"
 	DwellExceeded EventType = "dwell_exceeded"
+	HandRaised    EventType = "hand_raised"
+	SOS           EventType = "sos"
+	HandAtFace    EventType = "hand_at_face"
+	Fall          EventType = "fall"
+	SpeedExceeded EventType = "speed_exceeded"
+	ZoneCrowded   EventType = "zone_crowded"
 )
+
+var EventTypes = []EventType{LineCross, ZoneEnter, ZoneExit, DwellExceeded, HandRaised, SOS, HandAtFace, Fall, SpeedExceeded, ZoneCrowded}
 
 type Event struct {
 	ID           int64     `json:"id"`
@@ -84,7 +92,7 @@ func NewEngine(rules *RuleSet, hyst float64, heat *Heatmap) *Engine {
 		lines: map[stKey]*lineSt{}, zones: map[stKey]*zoneSt{}, counts: map[[2]string]*LineCount{}}
 }
 
-func (e *Engine) event(t EventType, fi FrameInfo, tr track.Track, rule, dir string) Event {
+func NewEvent(t EventType, fi FrameInfo, tr track.Track, rule, dir string) Event {
 	return Event{ID: nextEventID.Add(1), Type: t, Time: fi.Time, SourceID: fi.SourceID, TrackID: tr.ID,
 		Class: tr.Class, RuleID: rule, Direction: dir, FrameSeq: fi.Seq, Confidence: tr.Conf}
 }
@@ -164,7 +172,7 @@ func (e *Engine) line(fi FrameInfo, tr track.Track, l Line, p Point) []Event {
 		c.Out++
 	}
 	e.mu.Unlock()
-	return []Event{e.event(LineCross, fi, tr, l.ID, dir)}
+	return []Event{NewEvent(LineCross, fi, tr, l.ID, dir)}
 }
 
 func (e *Engine) zone(fi FrameInfo, tr track.Track, z Zone, p Point) []Event {
@@ -175,20 +183,20 @@ func (e *Engine) zone(fi FrameInfo, tr track.Track, z Zone, p Point) []Event {
 		e.zones[k] = st
 	}
 	st.class, st.conf = tr.Class, tr.Conf
-	in := pointInPolygon(p, z.Polygon)
+	in := z.Contains(p)
 	var evs []Event
 	switch {
 	case in && !st.inside:
 		st.inside, st.since, st.dwelled = true, fi.Time, false
-		evs = append(evs, e.event(ZoneEnter, fi, tr, z.ID, ""))
+		evs = append(evs, NewEvent(ZoneEnter, fi, tr, z.ID, ""))
 	case !in && st.inside:
 		st.inside = false
-		evs = append(evs, e.event(ZoneExit, fi, tr, z.ID, ""))
+		evs = append(evs, NewEvent(ZoneExit, fi, tr, z.ID, ""))
 	}
 
 	if st.inside && z.DwellSeconds > 0 && !st.dwelled && fi.Time.Sub(st.since).Seconds() >= z.DwellSeconds {
 		st.dwelled = true
-		evs = append(evs, e.event(DwellExceeded, fi, tr, z.ID, ""))
+		evs = append(evs, NewEvent(DwellExceeded, fi, tr, z.ID, ""))
 	}
 	return evs
 }
@@ -212,7 +220,7 @@ func (e *Engine) cleanup(fi FrameInfo, rules *Rules, present map[int64]bool) []E
 			continue
 		}
 		if st.inside && live[k.rule] {
-			evs = append(evs, e.event(ZoneExit, fi, track.Track{ID: k.track, Class: st.class, Conf: st.conf}, k.rule, ""))
+			evs = append(evs, NewEvent(ZoneExit, fi, track.Track{ID: k.track, Class: st.class, Conf: st.conf}, k.rule, ""))
 		}
 		delete(e.zones, k)
 	}

@@ -14,6 +14,7 @@ import (
 type Object struct {
 	Class      string
 	X, Y, W, H float64
+	Points     [][3]float64
 }
 
 type Frame struct {

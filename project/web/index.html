@@ -51,6 +51,7 @@
   #clock { white-space:nowrap; }
   tr.alarm td { background:#fbe3d9; font-weight:700; }
   td a { color:var(--sig); }
+  tr.over td { background:var(--sig); color:var(--white); font-weight:700; }
   tr.x td { color:var(--mid); }
   td.act { width:1%; padding:1px 3px; }
   td.act button { padding:0 7px; }
@@ -81,6 +82,7 @@
           <span><i style="background:#ffa000"></i>Head</span>
           <span><i style="background:#beff00"></i>Hands</span>
           <span><i style="background:#fff"></i>Skeleton</span>
+          <span><i style="background:#e6281e"></i>Behavior alert</span>
         </div>
       </div>
     </section>
@@ -90,6 +92,7 @@
         <div class="row" style="margin:0">
           <button id="mLine">Line</button>
           <button id="mZone">Polygon</button>
+          <label>Max people <input id="maxPeople" type="number" min="0" value="0" style="width:64px"></label>
           <button id="bClose">Close polygon</button>
           <button id="bClear">Clear</button>
           <button id="bSave">Save</button>
@@ -124,6 +127,17 @@
       </table>
     </section>
     <section class="box">
+      <h2>People in zones</h2>
+      <table>
+        <thead><tr><th>Zone</th><th class="num">People</th><th class="num">Limit</th></tr></thead>
+        <tbody id="zones"></tbody>
+      </table>
+      <div class="pad" style="border-top:2px solid var(--rule)">
+        <canvas class="chart" id="crowd" width="700" height="110"></canvas>
+        <div class="key" id="crowdKey"></div>
+      </div>
+    </section>
+    <section class="box">
       <h2>Sources</h2>
       <table>
         <thead><tr><th>ID</th><th>Spec</th><th>Status</th><th class="num">FPS</th><th></th></tr></thead>
@@ -147,6 +161,12 @@
             <option>zone_enter</option>
             <option>zone_exit</option>
             <option>dwell_exceeded</option>
+            <option>hand_raised</option>
+            <option>sos</option>
+            <option>hand_at_face</option>
+            <option>fall</option>
+            <option>speed_exceeded</option>
+            <option>zone_crowded</option>
           </select>
         </div>
       </div>
@@ -164,6 +184,8 @@
 const $ = id => document.getElementById(id);
 let sources = [], current = null, rules = {lines: [], zones: []}, frameSize = {w: 640, h: 480};
 let mode = null, draft = [], events = [], hist = [];
+let crowdHist = [];
+const crowdColors = ["#111", "#d9480f", "#0b7285", "#5c940d"];
 let alarmTypes = [], alarmCount = 0, loadedUpTo = 0, audio = null;
 
 function toFrame(ev, el, w, h) {
@@ -188,7 +210,7 @@ function renderTabs() {
   }));
 }
 function select(id) {
-  current = id; renderTabs();
+  current = id; crowdHist = []; renderTabs();
   $("video").src = id ? "/streams/" + encodeURIComponent(id) + ".mjpeg" : "";
 }
 function renderSources() {
@@ -210,8 +232,25 @@ function applyStats(o) {
   $("kPan").textContent = t.panics_recovered; $("kEv").textContent = t.events;
   $("lines").replaceChildren(...(t.lines || []).map(l => { const tr = document.createElement("tr");
     cell(tr, l.line_id); cell(tr, l.class); cell(tr, l.in, "num"); cell(tr, l.out, "num"); return tr; }));
+  renderZones(cur ? cur.zones || [] : []);
   renderSources();
   hist.push([t.detect_fps, t.latency_p95_ms]); if (hist.length > 120) hist.shift(); drawChart();
+}
+function renderZones(zs) {
+  $("zones").replaceChildren(...zs.map(z => { const tr = document.createElement("tr");
+    if (z.max && z.people > z.max) tr.className = "over";
+    cell(tr, z.zone_id); cell(tr, z.people, "num"); cell(tr, z.max || "-", "num"); return tr; }));
+  crowdHist.push(Object.fromEntries(zs.map(z => [z.zone_id, z.people]))); if (crowdHist.length > 120) crowdHist.shift();
+  const ids = zs.slice(0, crowdColors.length).map(z => z.zone_id);
+  const mx = Math.max(2, ...crowdHist.flatMap(h => ids.map(id => h[id] || 0)));
+  const c = $("crowd"), g = c.getContext("2d"), y = v => c.height - 8 - v / mx * (c.height - 16);
+  g.clearRect(0, 0, c.width, c.height); g.strokeStyle = "#c9c7c0"; g.lineWidth = 1;
+  for (let i = 0; i <= mx; i += Math.ceil(mx / 4)) { g.beginPath(); g.moveTo(0, y(i)); g.lineTo(c.width, y(i)); g.stroke(); }
+  g.lineWidth = 2;
+  ids.forEach((id, n) => { g.strokeStyle = crowdColors[n]; g.beginPath();
+    crowdHist.forEach((h, i) => { const x = i * c.width / 120, v = y(h[id] || 0); if (i) { g.lineTo(x, y(crowdHist[i - 1][id] || 0)); g.lineTo(x, v); } else g.moveTo(x, v); }); g.stroke(); });
+  $("crowdKey").replaceChildren(...ids.map((id, n) => { const s = document.createElement("span"), i = document.createElement("i");
+    i.style.background = crowdColors[n]; s.append(i, id); return s; }), "max " + mx);
 }
 function drawChart() {
   const c = $("chart"), g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height);
@@ -235,7 +274,7 @@ function beep() {
 function raiseAlarm(e) {
   alarmCount++;
   $("alarmTitle").textContent = "ALARM" + (alarmCount > 1 ? " x" + alarmCount : "");
-  $("alarmText").textContent = [new Date(e.time).toLocaleTimeString("en-GB"), e.type, e.class + " #" + e.track_id, e.rule_id, e.source_id].filter(Boolean).join(" / ");
+  $("alarmText").textContent = [new Date(e.time).toLocaleTimeString("en-GB"), e.type, e.class + (e.track_id ? " #" + e.track_id : ""), e.rule_id, e.source_id].filter(Boolean).join(" / ");
   $("alarmImg").hidden = !e.snapshot_path;
   if (e.snapshot_path) { $("alarmImg").src = snapURL(e); $("alarmLink").href = snapURL(e); }
   else $("alarmLink").removeAttribute("href");
@@ -256,7 +295,7 @@ function renderEvents() {
   const fc = $("fClass").value, ft = $("fType").value;
   $("events").replaceChildren(...events.filter(e => (!fc || e.class === fc) && (!ft || e.type === ft)).slice(0, 60).map(e => {
     const tr = document.createElement("tr");
-    cell(tr, new Date(e.time).toLocaleTimeString("en-GB")); const type = cell(tr, e.snapshot_path ? "" : e.type); cell(tr, e.track_id, "num");
+    cell(tr, new Date(e.time).toLocaleTimeString("en-GB")); const type = cell(tr, e.snapshot_path ? "" : e.type); cell(tr, e.track_id || "", "num");
     cell(tr, e.class); cell(tr, e.rule_id || ""); cell(tr, e.direction || "");
     if (e.snapshot_path) { const a = document.createElement("a"); a.href = snapURL(e); a.target = "_blank"; a.title = "Open snapshot"; a.textContent = e.type; type.append(a); }
     if (alarmTypes.includes(e.type)) tr.className = "alarm";
@@ -288,7 +327,7 @@ $("mZone").onclick = () => setMode(mode === "zone" ? null : "zone");
 $("bClose").onclick = () => {
   if (mode !== "zone") return;
   if (draft.length < 3) { say("A polygon needs at least 3 points."); return; }
-  rules.zones.push({id: "zone-" + (rules.zones.length + 1), polygon: draft, dwell_seconds: 5}); draft = []; drawOverlay(); say("Zone added. Press Save.");
+  rules.zones.push({id: "zone-" + (rules.zones.length + 1), polygon: draft, dwell_seconds: 5, max_people: Math.max(0, parseInt($("maxPeople").value, 10) || 0)}); draft = []; drawOverlay(); say("Zone added. Press Save.");
 };
 $("bClear").onclick = () => { rules = {lines: [], zones: []}; draft = []; drawOverlay(); say("Rules cleared locally. Press Save."); };
 $("bSave").onclick = async () => {

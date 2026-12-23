@@ -44,6 +44,7 @@ type SyntheticSource struct {
 	objs    []synthObj
 	next    time.Time
 	started bool
+	pose    bool
 }
 
 func NewSynthetic(id, opts string) (*SyntheticSource, error) {
@@ -66,6 +67,8 @@ func NewSynthetic(id, opts string) (*SyntheticSource, error) {
 			s.fps = f
 		case "frames":
 			s.max = int64(f)
+		case "pose":
+			s.pose = f != 0
 		default:
 			return nil, fmt.Errorf("synthetic: невідома опція %q: %w", k, errs.ErrInvalidConfig)
 		}
@@ -103,6 +106,14 @@ func (s *SyntheticSource) Next(ctx context.Context) (Frame, error) {
 	img := image.NewRGBA(image.Rect(0, 0, synthW, synthH))
 	draw.Draw(img, img.Bounds(), image.NewUniform(color.RGBA{30, 30, 34, 255}), image.Point{}, draw.Src)
 	f := Frame{Seq: s.n, SourceID: s.id, Time: time.Now(), Img: img, Width: synthW, Height: synthH}
+	if s.pose {
+		f.Truth = poseScene(n, s.fps)
+		for _, o := range f.Truth {
+			drawPerson(img, o)
+		}
+		s.n++
+		return f, nil
+	}
 	for _, o := range s.objs {
 		t := Object{Class: o.class, W: o.w, H: o.h,
 			X: reflect(o.x0, o.vx, n, synthW-o.w), Y: reflect(o.y0, o.vy, n, synthH-o.h)}

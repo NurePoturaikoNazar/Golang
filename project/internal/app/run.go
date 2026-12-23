@@ -166,7 +166,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	mgr, err := pipeline.NewManager(ctx, pipeline.Config{
 		Workers: cfg.Int("workers"), QueueSize: cfg.Int("queue"), NewDetector: newDet, NewTracker: newTracker,
 		Rules: rs, Sinks: sinks, HeatmapN: cfg.Int("heatmap"), Hysteresis: cfg.Float("hysteresis"),
-		SnapshotDir: cfg.Str("snapshots"), Log: log})
+		SnapshotDir: cfg.Str("snapshots"), NoBehavior: cfg.Str("behavior") == "off", SpeedLimit: cfg.Float("speed-limit"),
+		Privacy: cfg.Str("privacy") == "on", Log: log})
 	if err != nil {
 		for _, s := range sinks {
 			s.Close()

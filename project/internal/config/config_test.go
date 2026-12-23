@@ -81,6 +81,18 @@ func TestListAndMask(t *testing.T) {
 	}
 }
 
+func TestOnOffKeys(t *testing.T) {
+	c, err := load(t, nil, nil, "privacy: true\nbehavior: off\n")
+	if err != nil || c.Str("privacy") != "on" || c.Str("behavior") != "off" {
+		t.Fatal(c.Str("privacy"), c.Str("behavior"), err)
+	}
+	for _, a := range [][]string{{"--privacy", "yes"}, {"--behavior", ""}, {"--speed-limit", "-1"}, {"--speed-limit", "NaN"}} {
+		if _, err := load(t, a, nil, ""); err == nil {
+			t.Fatalf("%v: очікувалась помилка", a)
+		}
+	}
+}
+
 func TestInvalidNewKeys(t *testing.T) {
 	for _, kv := range [][2]string{{"imgsz", "100"}, {"hysteresis", "-1"}, {"device", "cuda"}} {
 		_, err := load(t, []string{"--" + kv[0], kv[1]}, nil, "")

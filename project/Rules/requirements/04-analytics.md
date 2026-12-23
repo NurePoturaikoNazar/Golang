@@ -37,7 +37,7 @@
 - **Опис:** Структура `Event`: `ID`, `Type`, `Time`, `SourceID`, `TrackID`, `Class`, `RuleID` (лінія або зона, якщо є), `FrameSeq`, `Confidence`, `SnapshotPath` (порожній, якщо знімка немає).
 - **Критерії прийняття:**
   - [ ] Подія серіалізується в JSON з полями у snake_case.
-  - [ ] Тип `Type` — енум зі значень `line_cross`, `zone_enter`, `zone_exit`, `dwell_exceeded`.
+  - [ ] Тип `Type` — енум зі значень `line_cross`, `zone_enter`, `zone_exit`, `dwell_exceeded` і подій поведінки з REQ-EXT-12…15.
 
 ### REQ-ANL-05 Правила у файлі конфігурації
 - **Пріоритет:** MUST

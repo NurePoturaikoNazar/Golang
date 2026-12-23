@@ -14,8 +14,11 @@ db: lookout.db
 zones: zones.json
 heatmap: 16
 retention-days: 0
+behavior: "on"
+speed-limit: 0
+privacy: "off"
 snapshots: ""
-alarm-on: [zone_enter, dwell_exceeded]
+alarm-on: [zone_enter, dwell_exceeded, sos, fall, zone_crowded]
 webhook: ""
 log-level: info
 log-format: text
