@@ -15,6 +15,7 @@ type EventSink interface {
 }
 
 type Filter struct {
+	ID     int64
 	Since  time.Time
 	Class  string
 	Type   string
@@ -23,7 +24,8 @@ type Filter struct {
 }
 
 func (f Filter) Match(e analytics.Event) bool {
-	return (f.Since.IsZero() || !e.Time.Before(f.Since)) &&
+	return (f.ID == 0 || f.ID == e.ID) &&
+		(f.Since.IsZero() || !e.Time.Before(f.Since)) &&
 		(f.Class == "" || strings.EqualFold(f.Class, e.Class)) &&
 		(f.Type == "" || f.Type == string(e.Type)) &&
 		(f.Source == "" || f.Source == e.SourceID)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -201,5 +202,36 @@ func TestPurge(t *testing.T) {
 	n, err := s.Purge(context.Background(), now.AddDate(0, 0, -7))
 	if err != nil || n != 1 {
 		t.Fatalf("видалено %d, %v", n, err)
+	}
+}
+
+func TestLostBatchIsLoggedAndCounted(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+	s := openTemp(t, 50, time.Hour)
+	defer s.Close()
+	if _, err := s.db.Exec(`DROP TABLE events`); err != nil {
+		t.Fatal(err)
+	}
+	s.Write(context.Background(), ev(1, "person", time.Now()))
+	s.Flush()
+	if s.WriteErrors() != 1 || !strings.Contains(buf.String(), "level=ERROR") {
+		t.Fatalf("помилок %d, лог: %s", s.WriteErrors(), buf.String())
+	}
+}
+
+func TestFilterByID(t *testing.T) {
+	for name, s := range map[string]sinkQ{"memory": NewMemorySink(10), "sqlite": openTemp(t, 50, time.Hour)} {
+		for i := int64(1); i <= 3; i++ {
+			s.Write(context.Background(), ev(i, "person", time.Now()))
+		}
+		var ids []int64
+		err := s.Query(context.Background(), Filter{ID: 2, Limit: 1}, func(e analytics.Event) error { ids = append(ids, e.ID); return nil })
+		if err != nil || len(ids) != 1 || ids[0] != 2 {
+			t.Fatalf("%s: %v %v", name, ids, err)
+		}
+		s.Close()
 	}
 }

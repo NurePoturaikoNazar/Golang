@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -99,6 +100,7 @@ func (s *SQLiteSink) loop(batch int, interval time.Duration) {
 		if len(buf) > 0 {
 			if err := s.insert(buf); err != nil {
 				s.werrs.Add(int64(len(buf)))
+				slog.Error("sqlite: пакет подій втрачено", "count", len(buf), "err", err)
 			}
 			buf = buf[:0]
 		}
@@ -209,6 +211,9 @@ func (s *SQLiteSink) Query(ctx context.Context, f Filter, fn func(analytics.Even
 	s.Flush()
 	var where []string
 	var args []any
+	if f.ID != 0 {
+		where, args = append(where, "id = ?"), append(args, f.ID)
+	}
 	if !f.Since.IsZero() {
 		where, args = append(where, "time >= ?"), append(args, f.Since.UnixNano())
 	}
