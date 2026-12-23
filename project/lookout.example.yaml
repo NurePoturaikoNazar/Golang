@@ -14,5 +14,8 @@ db: lookout.db
 zones: zones.json
 heatmap: 16
 retention-days: 0
+snapshots: ""
+alarm-on: [zone_enter, dwell_exceeded]
+webhook: ""
 log-level: info
 log-format: text

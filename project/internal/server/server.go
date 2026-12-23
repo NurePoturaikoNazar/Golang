@@ -31,6 +31,9 @@ type Server struct {
 	RulesPath string
 	Token     string
 	Log       *slog.Logger
+
+	AlarmTypes []analytics.EventType
+	Snapshots  bool
 }
 
 type apiErr struct {
@@ -41,7 +44,7 @@ type apiErr struct {
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(v)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 func fail(w http.ResponseWriter, status int, code, msg string) {
@@ -75,6 +78,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/events", s.listEvents)
 	mux.HandleFunc("GET /api/events/stream", s.sse)
 	mux.HandleFunc("GET /api/events/{id}", s.getEvent)
+	mux.HandleFunc("GET /api/events/{id}/snapshot", s.snapshot)
+	mux.HandleFunc("GET /api/alarm", s.alarm)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/zones", s.getZones)
 	mux.HandleFunc("PUT /api/zones", s.putZones)
@@ -157,7 +162,9 @@ func (s *Server) Serve(ctx context.Context, addr string) error {
 	if err := srv.Shutdown(sctx); err != nil {
 		srv.Close()
 	}
-	<-errc
+	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
 	return nil
 }
 
@@ -232,11 +239,11 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
+func (s *Server) findEvent(w http.ResponseWriter, r *http.Request) *analytics.Event {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id == 0 {
 		fail(w, 400, "bad_request", "id події має бути ненульовим числом")
-		return
+		return nil
 	}
 	var got *analytics.Event
 	err = s.Store.Query(r.Context(), store.Filter{ID: id, Limit: 1}, func(e analytics.Event) error {
@@ -245,13 +252,49 @@ func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		s.failErr(w, err)
-		return
+		return nil
 	}
 	if got == nil {
 		fail(w, 404, "not_found", "подію не знайдено")
+	}
+	return got
+}
+
+func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
+	if e := s.findEvent(w, r); e != nil {
+		writeJSON(w, 200, e)
+	}
+}
+
+func (s *Server) snapshot(w http.ResponseWriter, r *http.Request) {
+	e := s.findEvent(w, r)
+	if e == nil {
 		return
 	}
-	writeJSON(w, 200, got)
+	var b []byte
+	err := os.ErrNotExist
+	if e.SnapshotPath != "" {
+		b, err = os.ReadFile(e.SnapshotPath)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		fail(w, 404, "not_found", "для цієї події немає знімка")
+		return
+	}
+	if err != nil {
+		s.failErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b)
+}
+
+func (s *Server) alarm(w http.ResponseWriter, r *http.Request) {
+	types := s.AlarmTypes
+	if types == nil {
+		types = []analytics.EventType{}
+	}
+	writeJSON(w, 200, map[string]any{"types": types, "snapshots": s.Snapshots})
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Mgr.Stats()) }
@@ -290,7 +333,7 @@ func (s *Server) heatmap(w http.ResponseWriter, r *http.Request) {
 	switch ext {
 	case "png":
 		w.Header().Set("Content-Type", "image/png")
-		src.Heatmap().WritePNG(w, 16)
+		_ = src.Heatmap().WritePNG(w, 16)
 	case "json", "":
 		writeJSON(w, 200, src.Heatmap().Snapshot())
 	default:

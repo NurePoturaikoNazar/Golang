@@ -68,12 +68,12 @@ func TestExplicitMissingFile(t *testing.T) {
 }
 
 func TestListAndMask(t *testing.T) {
-	c, _ := load(t, []string{"--classes", "person, car", "--token", "x"}, nil, "")
+	c, _ := load(t, []string{"--classes", "person, car", "--token", "x", "--webhook", "https://hook/key"}, nil, "")
 	if l := c.List("classes"); len(l) != 2 || l[1] != "car" {
 		t.Fatal(l)
 	}
-	if strings.Contains(c.String(), "= x ") {
-		t.Fatal("токен не замаскований")
+	if strings.Contains(c.String(), "= x ") || strings.Contains(c.String(), "hook/key") {
+		t.Fatal("токен або webhook не замасковано")
 	}
 	c2, _ := load(t, nil, nil, "sources: [synthetic, cam:0]\n")
 	if len(c2.List("sources")) != 2 {

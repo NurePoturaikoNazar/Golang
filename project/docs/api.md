@@ -9,6 +9,8 @@
 | `DELETE /api/sources/{id}` | Зупинити й видалити. 204; 404 |
 | `GET /api/events?since=1h&class=&type=&source=&limit=&format=json\|csv` | Події у зростанні часу; `limit` — найновіші N (типово 100 для JSON); CSV — UTF-8 з BOM, потоково |
 | `GET /api/events/{id}` | Одна подія; 400 для нечислового або нульового id, 404 якщо немає |
+| `GET /api/events/{id}/snapshot` | JPEG-знімок події; 404, якщо знімка немає |
+| `GET /api/alarm` | `{"types":[…],"snapshots":bool}` — які події вмикають тривогу |
 | `GET /api/events/stream` | SSE: `event: event` (з `id:`), раз на секунду `event: stats`; підтримує `Last-Event-ID` |
 | `GET /api/stats` | `total`, `sources[]`, `lost_events`, `sink_errors` (разом із втраченими пакетами SQLite), `goroutines`; на джерело: fps, затримки p50/p95/avg, треки, `dropped_frames`, `panics_recovered`, лічильники ліній |
 | `GET /api/zones`, `PUT /api/zones` | Правила `{lines:[{id,a,b}], zones:[{id,polygon,dwell_seconds}]}`; PUT валідує (422 `invalid_rule`) і застосовує без перезапуску |

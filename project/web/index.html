@@ -13,7 +13,7 @@
   #conn { padding:8px 14px; font-family:Consolas, "Courier New", monospace; border-right:2px solid var(--rule); }
   #conn.on { background:var(--white); }
   #conn.off { background:var(--sig); color:var(--white); }
-  #clock { margin-left:auto; padding:8px 14px; font-family:Consolas, "Courier New", monospace; border-left:2px solid var(--rule); }
+  #clock { padding:8px 14px; font-family:Consolas, "Courier New", monospace; border-left:2px solid var(--rule); }
   main { display:grid; grid-template-columns:minmax(320px, 3fr) minmax(340px, 2fr); gap:12px; padding:12px; align-items:start; }
   @media (max-width: 900px) { main { grid-template-columns:1fr; } }
   section.box { border:2px solid var(--rule); background:var(--white); margin-bottom:12px; }
@@ -41,6 +41,16 @@
   canvas.chart { width:100%; height:110px; display:block; background:var(--white); border:2px solid var(--rule); }
   .key { display:flex; gap:14px; margin-top:6px; font-size:12px; }
   .key i { display:inline-block; width:18px; height:3px; margin-right:5px; vertical-align:3px; }
+  #alarm { display:flex; gap:12px; align-items:center; padding:10px 14px; background:var(--sig); color:var(--white); border-bottom:2px solid var(--rule); }
+  #alarm[hidden] { display:none; }
+  #alarm b { font-size:16px; letter-spacing:1px; }
+  #alarmImg { height:72px; border:2px solid var(--rule); display:block; }
+  #alarmImg[hidden] { display:none; }
+  #alarmClose { margin-left:auto; }
+  #sound { border-width:0 0 0 2px; padding:8px 14px; }
+  #clock { white-space:nowrap; }
+  tr.alarm td { background:#fbe3d9; font-weight:700; }
+  td a { color:var(--sig); }
   tr.x td { color:var(--mid); }
   td.act { width:1%; padding:1px 3px; }
   td.act button { padding:0 7px; }
@@ -50,8 +60,14 @@
 <header>
   <h1>LOOKOUT</h1>
   <span id="conn" class="off">CONNECTING</span>
+  <button id="sound" style="margin-left:auto" aria-pressed="false">ALARM SOUND: OFF</button>
   <span id="clock"></span>
 </header>
+<div id="alarm" role="alert" hidden>
+  <a id="alarmLink" target="_blank"><img id="alarmImg" alt="Event snapshot" hidden></a>
+  <div><b id="alarmTitle">ALARM</b><div id="alarmText"></div></div>
+  <button id="alarmClose">Dismiss</button>
+</div>
 <main>
   <div>
     <section class="box">
@@ -148,6 +164,7 @@
 const $ = id => document.getElementById(id);
 let sources = [], current = null, rules = {lines: [], zones: []}, frameSize = {w: 640, h: 480};
 let mode = null, draft = [], events = [], hist = [];
+let alarmTypes = [], alarmCount = 0, loadedUpTo = 0, audio = null;
 
 function toFrame(ev, el, w, h) {
   const r = el.getBoundingClientRect();
@@ -206,13 +223,44 @@ function drawChart() {
     hist.forEach((h, i) => { const x = i * c.width / 120, y = c.height - 8 - (h[k] / mx) * (c.height - 16); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke();
   });
 }
-function addEvent(e) { events.unshift(e); if (events.length > 200) events.pop(); renderEvents(); }
+const snapURL = e => "/api/events/" + e.id + "/snapshot";
+function beep() {
+  if (!audio) return;
+  [0, 0.25, 0.5].forEach(d => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + d;
+    o.type = "square"; o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.15);
+  });
+}
+function raiseAlarm(e) {
+  alarmCount++;
+  $("alarmTitle").textContent = "ALARM" + (alarmCount > 1 ? " x" + alarmCount : "");
+  $("alarmText").textContent = [new Date(e.time).toLocaleTimeString("en-GB"), e.type, e.class + " #" + e.track_id, e.rule_id, e.source_id].filter(Boolean).join(" / ");
+  $("alarmImg").hidden = !e.snapshot_path;
+  if (e.snapshot_path) { $("alarmImg").src = snapURL(e); $("alarmLink").href = snapURL(e); }
+  else $("alarmLink").removeAttribute("href");
+  $("alarm").hidden = false;
+  beep();
+}
+$("alarmClose").onclick = () => { $("alarm").hidden = true; alarmCount = 0; };
+$("sound").onclick = () => {
+  if (audio) { audio.close(); audio = null; } else { audio = new AudioContext(); beep(); }
+  $("sound").textContent = "ALARM SOUND: " + (audio ? "ON" : "OFF");
+  $("sound").setAttribute("aria-pressed", String(!!audio));
+};
+function addEvent(e) {
+  if (e.id <= loadedUpTo) return;
+  if (alarmTypes.includes(e.type) && Date.now() - new Date(e.time) < 10000) raiseAlarm(e);
+  events.unshift(e); if (events.length > 200) events.pop(); renderEvents(); }
 function renderEvents() {
   const fc = $("fClass").value, ft = $("fType").value;
   $("events").replaceChildren(...events.filter(e => (!fc || e.class === fc) && (!ft || e.type === ft)).slice(0, 60).map(e => {
     const tr = document.createElement("tr");
-    cell(tr, new Date(e.time).toLocaleTimeString("en-GB")); cell(tr, e.type); cell(tr, e.track_id, "num");
-    cell(tr, e.class); cell(tr, e.rule_id || ""); cell(tr, e.direction || ""); return tr; }));
+    cell(tr, new Date(e.time).toLocaleTimeString("en-GB")); const type = cell(tr, e.snapshot_path ? "" : e.type); cell(tr, e.track_id, "num");
+    cell(tr, e.class); cell(tr, e.rule_id || ""); cell(tr, e.direction || "");
+    if (e.snapshot_path) { const a = document.createElement("a"); a.href = snapURL(e); a.target = "_blank"; a.title = "Open snapshot"; a.textContent = e.type; type.append(a); }
+    if (alarmTypes.includes(e.type)) tr.className = "alarm";
+    return tr; }));
   const seen = new Set([...$("fClass").options].map(o => o.value));
   events.forEach(e => { if (!seen.has(e.class)) { seen.add(e.class); $("fClass").add(new Option(e.class, e.class)); } });
 }
@@ -254,7 +302,8 @@ $("bAdd").onclick = async () => {
 
 async function init() {
   try { rules = Object.assign({lines: [], zones: []}, await api("/api/zones")); rules.lines = rules.lines || []; rules.zones = rules.zones || []; } catch (e) { say(e.message); }
-  try { (await api("/api/events?limit=50")).reverse().forEach(e => events.push(e)); renderEvents(); } catch (_) {}
+  try { alarmTypes = (await api("/api/alarm")).types; } catch (e) { say(e.message); }
+  try { (await api("/api/events?limit=50")).reverse().forEach(e => events.push(e)); loadedUpTo = events.length ? events[0].id : 0; renderEvents(); } catch (_) {}
   const es = new EventSource("/api/events/stream");
   es.onopen = () => { $("conn").className = "on"; $("conn").textContent = "ONLINE"; };
   es.onerror = () => { $("conn").className = "off"; $("conn").textContent = "RECONNECTING"; };

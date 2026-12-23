@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"lookout/internal/alarm"
 	"lookout/internal/analytics"
 	"lookout/internal/config"
 	"lookout/internal/detect"
@@ -60,7 +62,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 
 func newLogger(cfg *config.Config, w io.Writer) *slog.Logger {
 	var lvl slog.Level
-	lvl.UnmarshalText([]byte(cfg.Str("log-level")))
+	_ = lvl.UnmarshalText([]byte(cfg.Str("log-level")))
 	opts := &slog.HandlerOptions{Level: lvl}
 	if cfg.Str("log-format") == "json" {
 		return slog.New(slog.NewJSONHandler(w, opts))
@@ -133,6 +135,11 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		return err
 	}
 
+	alarmTypes, err := alarm.ParseTypes(cfg.List("alarm-on"))
+	if err != nil {
+		return err
+	}
+
 	mem := store.NewMemorySink(1000)
 	hub := server.NewHub(1000)
 	sinks := []store.EventSink{mem, hub}
@@ -144,6 +151,13 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		}
 		sinks, query = append(sinks, sqlite), sqlite
 	}
+	if u := cfg.Str("webhook"); u != "" {
+		wh, err := alarm.NewWebhook(u, alarmTypes, log)
+		if err != nil {
+			return err
+		}
+		sinks = append(sinks, wh)
+	}
 	if cfg.Str("log-level") == "debug" {
 		sinks = append(sinks, store.LogSink{Log: log})
 	}
@@ -151,7 +165,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	rs := analytics.NewRuleSet(rules)
 	mgr, err := pipeline.NewManager(ctx, pipeline.Config{
 		Workers: cfg.Int("workers"), QueueSize: cfg.Int("queue"), NewDetector: newDet, NewTracker: newTracker,
-		Rules: rs, Sinks: sinks, HeatmapN: cfg.Int("heatmap"), Hysteresis: cfg.Float("hysteresis"), Log: log})
+		Rules: rs, Sinks: sinks, HeatmapN: cfg.Int("heatmap"), Hysteresis: cfg.Float("hysteresis"),
+		SnapshotDir: cfg.Str("snapshots"), Log: log})
 	if err != nil {
 		for _, s := range sinks {
 			s.Close()
@@ -170,22 +185,24 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		}
 	}
 	if sqlite != nil && cfg.Int("retention-days") > 0 {
-		go retention(ctx, sqlite, time.Duration(cfg.Int("retention-days"))*24*time.Hour, log)
+		go retention(ctx, sqlite, time.Duration(cfg.Int("retention-days"))*24*time.Hour, cfg.Str("snapshots"), log)
 	}
-	srv := &server.Server{Mgr: mgr, Store: query, Hub: hub, Rules: rs, Token: cfg.Str("token"), Log: log}
+	srv := &server.Server{Mgr: mgr, Store: query, Hub: hub, Rules: rs, Token: cfg.Str("token"), Log: log,
+		AlarmTypes: alarmTypes, Snapshots: cfg.Str("snapshots") != ""}
 	if cfg.Source("zones") != "за замовчуванням" {
 		srv.RulesPath = cfg.Str("zones")
 	}
 	return srv.Serve(ctx, cfg.Str("listen"))
 }
 
-func retention(ctx context.Context, s *store.SQLiteSink, ttl time.Duration, log *slog.Logger) {
+func retention(ctx context.Context, s *store.SQLiteSink, ttl time.Duration, snapshots string, log *slog.Logger) {
 	purge := func() {
 		if n, err := s.Purge(ctx, time.Now().Add(-ttl)); err != nil {
 			log.Warn("очищення подій", "err", err)
 		} else if n > 0 {
 			log.Info("видалено старі події", "count", n)
 		}
+		purgeSnapshots(snapshots, time.Now().Add(-ttl), log)
 	}
 	purge()
 	tk := time.NewTicker(time.Hour)
@@ -196,6 +213,22 @@ func retention(ctx context.Context, s *store.SQLiteSink, ttl time.Duration, log 
 			purge()
 		case <-ctx.Done():
 			return
+		}
+	}
+}
+
+func purgeSnapshots(dir string, before time.Time, log *slog.Logger) {
+	if dir == "" {
+		return
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "[0-9]*.jpg"))
+	for _, f := range files {
+		st, err := os.Stat(f)
+		if err != nil || !st.ModTime().Before(before) {
+			continue
+		}
+		if err := os.Remove(f); err != nil {
+			log.Warn("очищення знімків", "err", err)
 		}
 	}
 }

@@ -37,6 +37,8 @@ type Config struct {
 	HeatmapN       int
 	ReorderTimeout time.Duration
 	EventTimeout   time.Duration
+	SnapshotDir    string
+	SnapshotEvery  time.Duration
 	OpenSource     func(spec, id string) (capture.Source, error)
 	Log            *slog.Logger
 }
@@ -53,6 +55,9 @@ func (c *Config) defaults() error {
 	}
 	if c.EventTimeout <= 0 {
 		c.EventTimeout = 2 * time.Second
+	}
+	if c.SnapshotEvery <= 0 {
+		c.SnapshotEvery = 5 * time.Second
 	}
 	if c.Hysteresis <= 0 {
 		c.Hysteresis = 3

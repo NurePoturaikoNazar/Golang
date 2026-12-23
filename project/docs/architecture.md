@@ -33,11 +33,14 @@
 | render, stats-FPS | по 1 | `startSource` |
 | fan-out + по 1 на sink | 1 + N sinks | [manager.go](../internal/pipeline/manager.go) |
 | SQLite batcher | 1 | [store/sqlite.go](../internal/store/sqlite.go) |
+| webhook (якщо задано `--webhook`) | 1, власна черга 256 | [alarm/alarm.go](../internal/alarm/alarm.go) |
 | HTTP: по горутині на запит; SSE і MJPEG завершуються при відключенні клієнта | | [server](../internal/server/server.go) |
 
 **Правила.** Усі горутини пайплайну завершуються каскадом закриття каналів: скасування `ctx` → `Next` повертає помилку → `captureLoop` закриває чергу → воркери дренують її (скидаючи кадри) → `results` закрито → reorder робить `Flush` → трекер → аналітика → render. Жодна ланка не виходить раніше за свій вхідний канал, тому відправка в закритий канал неможлива. `Source.Stop` чекає `WaitGroup`.
 
 **Drop-oldest.** `capture.DropQueue.Push` при повній черзі витягує найстаріший кадр; його `seq` передається reorder як `skip`, тож буфер не чекає на нього 200 мс.
+
+**Тривога.** `alarm.Webhook` — ще одна реалізація `EventSink`. `Write` лише кладе подію в чергу, тому недоступна адреса не гальмує інші sinks. Знімок зберігає горутина аналітики до відправлення події, тож шлях у події завжди вказує на готовий файл.
 
 **Паніки.** `safeDetect` перетворює паніку детектора на `errs.DetectError{Err: *panicError}`; воркер лишається живим, лічильник `panics_recovered` росте, зіпсований детектор закривається і створюється заново; >5 паник за хвилину → статус джерела `error`. Стек — тільки в лог (рівень ERROR), у відповіді API його немає.
 

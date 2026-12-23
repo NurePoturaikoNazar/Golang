@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -340,5 +342,30 @@ func TestForeignSitesRejected(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%s: %d замість %d", host, w.Code, want)
 		}
+	}
+}
+
+func TestSnapshotAndAlarmAPI(t *testing.T) {
+	f := setup(t, "")
+	if st, b := f.do(t, "GET", "/api/alarm", ""); st != 200 || !strings.Contains(b, `"types":[]`) {
+		t.Fatal(st, b)
+	}
+	f.srv.AlarmTypes = []analytics.EventType{analytics.ZoneEnter}
+	if st, b := f.do(t, "GET", "/api/alarm", ""); st != 200 || !strings.Contains(b, `"zone_enter"`) {
+		t.Fatal(st, b)
+	}
+	path := filepath.Join(t.TempDir(), "1.jpg")
+	if err := os.WriteFile(path, []byte("jpeg"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for id, p := range map[int64]string{1: path, 2: "", 3: path + ".gone"} {
+		f.mem.Write(context.Background(), analytics.Event{ID: id, SnapshotPath: p})
+	}
+	if st, b := f.do(t, "GET", "/api/events/1/snapshot", ""); st != 200 || b != "jpeg" {
+		t.Fatal(st, b)
+	}
+	for _, id := range []string{"2", "3", "99"} {
+		st, b := f.do(t, "GET", "/api/events/"+id+"/snapshot", "")
+		wantErr(t, st, b, 404, "not_found")
 	}
 }

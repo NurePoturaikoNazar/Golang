@@ -90,6 +90,7 @@ type Source struct {
 	eng      *analytics.Engine
 	heat     *analytics.Heatmap
 	latest   *Latest
+	snaps    *snapshotter
 	lat      *store.Ring[time.Duration]
 
 	cancel   context.CancelFunc
@@ -205,7 +206,7 @@ func (m *Manager) startSource(id, spec string, src capture.Source, dets []detect
 	ctx, cancel := context.WithCancel(m.ctx)
 	heat := analytics.NewHeatmap(cfg.HeatmapN)
 	s := &Source{id: id, spec: spec, m: m, src: src, queue: capture.NewDropQueue(cfg.QueueSize),
-		eng: analytics.NewEngine(cfg.Rules, cfg.Hysteresis, heat), heat: heat, latest: newLatest(),
+		eng: analytics.NewEngine(cfg.Rules, cfg.Hysteresis, heat), heat: heat, latest: newLatest(), snaps: newSnapshotter(cfg.SnapshotDir, cfg.SnapshotEvery),
 		lat: store.NewRing[time.Duration](1024), cancel: cancel, finished: make(chan struct{}), status: "running"}
 
 	results := make(chan msg, cfg.Workers*2+4)
@@ -384,8 +385,19 @@ func (s *Source) analyze(tf trackedFrame) {
 		}
 	}
 	s.active.Store(int64(n))
+	var jpeg []byte
 	for _, e := range evs {
 		s.events.Add(1)
+		if s.snaps.wants(e) {
+			if jpeg == nil {
+				jpeg = renderJPEG(f.Img, tf.tracks, s.m.cfg.Rules.Get())
+			}
+			path, err := s.snaps.save(e, jpeg)
+			if err != nil {
+				s.m.cfg.Log.Warn("знімок події не збережено", "id", e.ID, "err", err)
+			}
+			e.SnapshotPath = path
+		}
 		s.m.send(s.m.events, e)
 	}
 	s.lat.Push(time.Since(f.Time))

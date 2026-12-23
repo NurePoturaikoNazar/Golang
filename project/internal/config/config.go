@@ -38,6 +38,9 @@ var Keys = []Key{
 	{"hysteresis", "15", "мертва зона навколо лінії в пікселях: дрібне тремтіння не дає подій line_cross"},
 	{"heatmap", "16", "розмір сітки heatmap"},
 	{"retention-days", "0", "видаляти події старші за N днів (0 = не видаляти)"},
+	{"snapshots", "", "папка для JPEG-знімків подій; порожньо — знімки вимкнено"},
+	{"alarm-on", "zone_enter,dwell_exceeded", "типи подій, що вмикають тривогу: line_cross, zone_enter, zone_exit, dwell_exceeded"},
+	{"webhook", "", "адреса, куди надсилати тривоги (POST JSON); краще LOOKOUT_WEBHOOK"},
 	{"log-level", "info", "debug|info|warn|error"},
 	{"log-format", "text", "text|json"},
 	{"token", "", "Bearer-токен (обов'язковий для не-локальної адреси); краще LOOKOUT_TOKEN"},
@@ -194,7 +197,7 @@ func (c *Config) String() string {
 	var b strings.Builder
 	for _, k := range names {
 		v := c.vals[k]
-		if k == "token" && v != "" {
+		if (k == "token" || k == "webhook") && v != "" {
 			v = "***"
 		}
 		fmt.Fprintf(&b, "%-20s = %-28s # %s\n", k, v, c.src[k])
