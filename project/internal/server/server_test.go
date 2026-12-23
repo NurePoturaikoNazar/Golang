@@ -318,3 +318,27 @@ func TestUnavailableSourceIs502(t *testing.T) {
 	st, b := f.do(t, "POST", "/api/sources", `{"spec":"cam:0"}`)
 	wantErr(t, st, b, 502, "source_unavailable")
 }
+
+func TestForeignSitesRejected(t *testing.T) {
+	f := setup(t, "")
+	body := `{"id":"evil","spec":"synthetic:fps=1"}`
+	for _, o := range []string{"https://evil.example", "null", "http://127.0.0.1:1"} {
+		st, b := f.do(t, "POST", "/api/sources", body, "Origin", o)
+		wantErr(t, st, b, 403, "forbidden_origin")
+	}
+	if n := len(f.mgr.Sources()); n != 0 {
+		t.Fatalf("джерел додано: %d", n)
+	}
+	if st, b := f.do(t, "POST", "/api/sources", body, "Origin", f.ts.URL); st != 201 {
+		t.Fatal(st, b)
+	}
+	for host, want := range map[string]int{"evil.example:8080": 403, "localhost:8080": 200, "[::1]:8080": 200, "127.0.0.1": 200} {
+		r := httptest.NewRequest("GET", "/api/stats", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		f.srv.Handler().ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s: %d замість %d", host, w.Code, want)
+		}
+	}
+}

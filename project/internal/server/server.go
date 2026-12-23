@@ -82,7 +82,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /streams/{name}", s.mjpeg)
 	sub, _ := fs.Sub(web.FS, ".")
 	mux.Handle("GET /", http.FileServerFS(sub))
-	return s.auth(mux)
+	return s.localOnly(s.auth(mux))
 }
 
 func (s *Server) auth(next http.Handler) http.Handler {
@@ -98,16 +98,37 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	})
 }
 
-func isLoopback(addr string) bool {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return false
+func (s *Server) localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Token == "" {
+			if !isLocalHost(r.Host) {
+				fail(w, 403, "forbidden_host", "без токена дозволено лише звернення до localhost")
+				return
+			}
+			if o := r.Header.Get("Origin"); o != "" && !strings.EqualFold(o, "http://"+r.Host) {
+				fail(w, 403, "forbidden_origin", "запити з інших сайтів заборонено")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func isLocalHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
 	}
-	if host == "localhost" {
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func isLoopback(addr string) bool {
+	_, _, err := net.SplitHostPort(addr)
+	return err == nil && isLocalHost(addr)
 }
 
 func (s *Server) Serve(ctx context.Context, addr string) error {
@@ -211,31 +232,26 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-var errFound = errors.New("found")
-
 func (s *Server) getEvent(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		fail(w, 400, "bad_request", "id події має бути числом")
+	if err != nil || id == 0 {
+		fail(w, 400, "bad_request", "id події має бути ненульовим числом")
 		return
 	}
-	var got analytics.Event
-	err = s.Store.Query(r.Context(), store.Filter{}, func(e analytics.Event) error {
-		if e.ID == id {
-			got = e
-			return errFound
-		}
+	var got *analytics.Event
+	err = s.Store.Query(r.Context(), store.Filter{ID: id, Limit: 1}, func(e analytics.Event) error {
+		got = &e
 		return nil
 	})
-	if errors.Is(err, errFound) {
-		writeJSON(w, 200, got)
-		return
-	}
 	if err != nil {
 		s.failErr(w, err)
 		return
 	}
-	fail(w, 404, "not_found", "подію не знайдено")
+	if got == nil {
+		fail(w, 404, "not_found", "подію не знайдено")
+		return
+	}
+	writeJSON(w, 200, got)
 }
 
 func (s *Server) stats(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, s.Mgr.Stats()) }
