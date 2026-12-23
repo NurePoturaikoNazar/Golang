@@ -21,7 +21,10 @@ import (
 
 const MaxSources = 4
 
-var ErrNotFound = errors.New("джерело не знайдено")
+var (
+	ErrNotFound = errors.New("джерело не знайдено")
+	errClosed   = errors.New("pipeline: менеджер закрито")
+)
 
 type Config struct {
 	Workers        int
@@ -73,9 +76,11 @@ type Manager struct {
 	cfg Config
 	ctx context.Context
 
-	mu    sync.Mutex
-	srcs  map[string]*Source
-	nextN int
+	mu      sync.Mutex
+	srcs    map[string]*Source
+	pending map[string]bool
+	nextN   int
+	closed  bool
 
 	events    chan analytics.Event
 	sinkCh    []chan analytics.Event
@@ -90,7 +95,7 @@ func NewManager(ctx context.Context, cfg Config) (*Manager, error) {
 	if err := cfg.defaults(); err != nil {
 		return nil, err
 	}
-	m := &Manager{cfg: cfg, ctx: ctx, srcs: map[string]*Source{}, events: make(chan analytics.Event, 256)}
+	m := &Manager{cfg: cfg, ctx: ctx, srcs: map[string]*Source{}, pending: map[string]bool{}, events: make(chan analytics.Event, 256)}
 	var mu sync.Mutex
 	for _, sk := range cfg.Sinks {
 		ch := make(chan analytics.Event, 256)
@@ -146,34 +151,65 @@ func (m *Manager) send(ch chan<- analytics.Event, e analytics.Event) {
 
 func (m *Manager) Rules() *analytics.RuleSet { return m.cfg.Rules }
 
-func (m *Manager) Add(id, spec string) (*Source, error) {
+func (m *Manager) reserve(id string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.ctx.Err() != nil {
-		return nil, m.ctx.Err()
+	if m.closed {
+		return "", errClosed
 	}
-	if len(m.srcs) >= MaxSources {
-		return nil, fmt.Errorf("не більше %d джерел: %w", MaxSources, errs.ErrInvalidConfig)
+	if err := m.ctx.Err(); err != nil {
+		return "", err
+	}
+	if len(m.srcs)+len(m.pending) >= MaxSources {
+		return "", fmt.Errorf("не більше %d джерел: %w", MaxSources, errs.ErrInvalidConfig)
 	}
 	if id == "" {
 		for {
 			m.nextN++
-			if id = fmt.Sprintf("src-%d", m.nextN); m.srcs[id] == nil {
+			if id = fmt.Sprintf("src-%d", m.nextN); m.srcs[id] == nil && !m.pending[id] {
 				break
 			}
 		}
-	} else if m.srcs[id] != nil {
-		return nil, fmt.Errorf("джерело %q вже існує: %w", id, errs.ErrInvalidConfig)
+	} else if m.srcs[id] != nil || m.pending[id] {
+		return "", fmt.Errorf("джерело %q вже існує: %w", id, errs.ErrInvalidConfig)
+	}
+	m.pending[id] = true
+	return id, nil
+}
+
+func (m *Manager) release(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.pending, id)
+}
+
+func (m *Manager) Add(id, spec string) (*Source, error) {
+	id, err := m.reserve(id)
+	if err != nil {
+		return nil, err
 	}
 	src, err := m.cfg.OpenSource(spec, id)
 	if err != nil {
+		m.release(id)
 		return nil, fmt.Errorf("джерело %q: %w", spec, err)
 	}
-	s, err := m.startSource(id, spec, src)
+	dets, err := m.newDetectors()
 	if err != nil {
+		m.release(id)
 		src.Close()
 		return nil, err
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.pending, id)
+	if m.closed {
+		src.Close()
+		for _, d := range dets {
+			d.Close()
+		}
+		return nil, errClosed
+	}
+	s := m.startSource(id, spec, src, dets)
 	m.srcs[id] = s
 	return s, nil
 }
@@ -218,8 +254,18 @@ type Overview struct {
 	Goroutines int     `json:"goroutines"`
 }
 
+func (m *Manager) sinkErrors() int64 {
+	n := m.sinkErr.Load()
+	for _, sk := range m.cfg.Sinks {
+		if c, ok := sk.(interface{ WriteErrors() int64 }); ok {
+			n += c.WriteErrors()
+		}
+	}
+	return n
+}
+
 func (m *Manager) Stats() Overview {
-	o := Overview{Sources: []Stats{}, LostEvents: m.lost.Load(), SinkErrors: m.sinkErr.Load(), Goroutines: runtime.NumGoroutine()}
+	o := Overview{Sources: []Stats{}, LostEvents: m.lost.Load(), SinkErrors: m.sinkErrors(), Goroutines: runtime.NumGoroutine()}
 	o.Total = Stats{SourceID: "total", Status: "running", Lines: []analytics.LineCount{}}
 	for _, s := range m.Sources() {
 		st := s.Stats()
@@ -241,12 +287,14 @@ func (m *Manager) Stats() Overview {
 
 func (m *Manager) Close() error {
 	m.closeOnce.Do(func() {
-		for _, s := range m.Sources() {
-			s.Stop()
-		}
 		m.mu.Lock()
+		m.closed = true
+		srcs := m.srcs
 		m.srcs = map[string]*Source{}
 		m.mu.Unlock()
+		for _, s := range srcs {
+			s.Stop()
+		}
 		close(m.events)
 		m.fanWG.Wait()
 	})

@@ -184,7 +184,7 @@ func (s *Source) go_(f func()) {
 	go func() { defer s.wg.Done(); f() }()
 }
 
-func (m *Manager) startSource(id, spec string, src capture.Source) (*Source, error) {
+func (m *Manager) newDetectors() ([]detect.Detector, error) {
 	cfg := m.cfg
 	dets := make([]detect.Detector, 0, cfg.Workers)
 	for i := 0; i < cfg.Workers; i++ {
@@ -197,6 +197,11 @@ func (m *Manager) startSource(id, spec string, src capture.Source) (*Source, err
 		}
 		dets = append(dets, d)
 	}
+	return dets, nil
+}
+
+func (m *Manager) startSource(id, spec string, src capture.Source, dets []detect.Detector) *Source {
+	cfg := m.cfg
 	ctx, cancel := context.WithCancel(m.ctx)
 	heat := analytics.NewHeatmap(cfg.HeatmapN)
 	s := &Source{id: id, spec: spec, m: m, src: src, queue: capture.NewDropQueue(cfg.QueueSize),
@@ -272,7 +277,7 @@ func (m *Manager) startSource(id, spec string, src capture.Source) (*Source, err
 			}
 		}
 	})
-	return s, nil
+	return s
 }
 
 func (s *Source) captureLoop(ctx context.Context, results chan<- msg) {

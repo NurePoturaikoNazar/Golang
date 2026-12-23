@@ -293,3 +293,69 @@ func TestLatestRendersWithViewer(t *testing.T) {
 		t.Fatalf("JPEG: %v %d", err, len(b))
 	}
 }
+
+func slowOpen(started chan<- struct{}, release <-chan struct{}) func(string, string) (capture.Source, error) {
+	return func(spec, id string) (capture.Source, error) {
+		if id == "slow" {
+			close(started)
+			<-release
+		}
+		return capture.Open(spec, id)
+	}
+}
+
+func TestSlowOpenDoesNotBlockStats(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	m := mgr(t, func(c *Config) { c.OpenSource = slowOpen(started, release) })
+	defer m.Close()
+	added := make(chan error, 1)
+	go func() { _, err := m.Add("slow", "synthetic:fps=5"); added <- err }()
+	<-started
+	done := make(chan struct{})
+	go func() { m.Stats(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Error("Stats чекає на відкриття джерела")
+	}
+	if !t.Failed() {
+		if _, err := m.Add("slow", "synthetic"); !errors.Is(err, errs.ErrInvalidConfig) {
+			t.Errorf("зарезервований id: %v", err)
+		}
+	}
+	close(release)
+	if err := <-added; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Get("slow"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCloseDuringOpen(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	m := mgr(t, func(c *Config) { c.OpenSource = slowOpen(started, release) })
+	added := make(chan error, 1)
+	go func() { _, err := m.Add("slow", "synthetic:fps=5"); added <- err }()
+	<-started
+	m.Close()
+	close(release)
+	if err := <-added; !errors.Is(err, errClosed) {
+		t.Fatalf("очікувалась errClosed: %v", err)
+	}
+	if n := len(m.Sources()); n != 0 {
+		t.Fatalf("джерел після Close: %d", n)
+	}
+}
+
+type lossySink struct{ *countingSink }
+
+func (lossySink) WriteErrors() int64 { return 7 }
+
+func TestStatsIncludeSinkWriteErrors(t *testing.T) {
+	m := mgr(t, nil, lossySink{newMem()})
+	defer m.Close()
+	if n := m.Stats().SinkErrors; n != 7 {
+		t.Fatalf("sink_errors = %d", n)
+	}
+}
