@@ -20,7 +20,7 @@ func GenTests(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stdout, "lookout gen-tests --target track --req REQ-TRK-04 --out testdata/ai/\n"+
 			"lookout gen-tests --list-pending\nlookout gen-tests --accept SCN-01|all --by \"ПІБ рев'юера\" [--note текст]\n"+
 			"lookout gen-tests --reject SCN-02 --by \"ПІБ\" --note причина\nlookout gen-tests --explain SCN-03\n\n"+
-			"Генерація потребує ANTHROPIC_API_KEY. ШІ створює лише pending-сценарії; accepted ставить людина.\n\nПрапорці:\n")
+			"Генерація потребує ANTHROPIC_API_KEY і LOOKOUT_AI_MODEL. ШІ створює лише pending-сценарії; accepted ставить людина.\n\nПрапорці:\n")
 		fs.PrintDefaults()
 	}
 	target := fs.String("target", "track", "що тестуємо (поки лише track)")

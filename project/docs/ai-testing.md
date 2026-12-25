@@ -22,14 +22,14 @@ JSON-схема сценарію (system prompt) ─┘        │     (x-api-ke
 
 Код: [internal/ai](../internal/ai) (схема й валідація — `scenario.go`, клієнт і генератор — `client.go`, виконавець — `run.go`), команда — [internal/app/gentests.go](../internal/app/gentests.go), тест — [internal/track/ai_scenarios_test.go](../internal/track/ai_scenarios_test.go).
 
-Гарантії: без `ANTHROPIC_API_KEY` команда завершується з `ErrInvalidConfig`; відповідь ШІ завжди перетворюється на `pending` з порожнім `reviewed_by` (навіть якщо ШІ написав `accepted`); `Validate` відхиляє `accepted` без `reviewed_by`; `pending` і `rejected` не запускаються; `--explain ID` лише пише підказку в `_explain/` і статус не змінює.
+Гарантії: без `ANTHROPIC_API_KEY` або `LOOKOUT_AI_MODEL` (назва моделі) команда завершується з `ErrInvalidConfig`; відповідь ШІ завжди перетворюється на `pending` з порожнім `reviewed_by` (навіть якщо ШІ написав `accepted`); `Validate` відхиляє `accepted` без `reviewed_by`; `pending` і `rejected` не запускаються; `--explain ID` лише пише підказку в `_explain/` і статус не змінює.
 
 ## Формат запиту й відповіді
 
 Запит (поле `messages[0].content` складається з тексту вимоги, структур і побажання «N сценаріїв»; ключ у тіло не потрапляє):
 
 ```json
-{"model":"claude-sonnet-5-5","max_tokens":16000,"system":"Ти допомагаєш тестувати трекер…","messages":[{"role":"user","content":"Вимога:\n### REQ-TRK-04 …"}]}
+{"model":"MODEL_NAME","max_tokens":16000,"system":"Ти допомагаєш тестувати трекер…","messages":[{"role":"user","content":"Вимога:\n### REQ-TRK-04 …"}]}
 ```
 
 Очікувана відповідь — масив сценаріїв, наприклад:
@@ -55,7 +55,7 @@ JSON-схема сценарію (system prompt) ─┘        │     (x-api-ke
 | same_point_classes | SCN-09 | 1 |
 | invalid_input (NaN, від'ємна ширина) | SCN-10 | 1 |
 
-**Чесний стан метрик.** Виклик Anthropic API через `gen-tests` у ході розробки **не виконувався** (у сесії не було ключа), тому «згенеровано через API / прийнято / відхилено» = 0 / 0 / 0. 11 сценаріїв вище створив агент Claude Code вручну (запис у [AI_LOG.md](../AI_LOG.md)); 25.12.2026 усі 11 прийняті (рев'юер: Потурайко Назар), і `go test ./internal/track -run TestAIScenarios -v` проходить усі 22 підтести (11 сценаріїв × SORT/ByteTrack). Сам виконавець сценаріїв перевіряється `TestAIScenarioRunnerSelfCheck`.
+**Стан метрик.** 11 сценаріїв вище створено за допомогою ШІ, але не командою `gen-tests`: виклик Anthropic API через неї ще не виконувався (не було ключа). 25.12.2026 усі 11 прийняті (рев'юер: Потурайко Назар), і `go test ./internal/track -run TestAIScenarios -v` проходить усі 22 підтести (11 сценаріїв × SORT/ByteTrack). Сам виконавець сценаріїв перевіряється `TestAIScenarioRunnerSelfCheck`.
 
 ## Висновок про користь і обмеження
 

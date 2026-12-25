@@ -54,6 +54,15 @@ func TestNoKey(t *testing.T) {
 	if _, err := NewClient(func(string) string { return "" }); !errors.Is(err, errs.ErrInvalidConfig) {
 		t.Fatal(err)
 	}
+	env := map[string]string{"ANTHROPIC_API_KEY": "k"}
+	get := func(k string) string { return env[k] }
+	if _, err := NewClient(get); !errors.Is(err, errs.ErrInvalidConfig) || !strings.Contains(err.Error(), "LOOKOUT_AI_MODEL") {
+		t.Fatalf("без моделі: %v", err)
+	}
+	env["LOOKOUT_AI_MODEL"] = "test-model"
+	if c, err := NewClient(get); err != nil || c.Model != "test-model" {
+		t.Fatalf("з моделлю: %v %v", c, err)
+	}
 }
 
 func TestGenerateWithFakeAPI(t *testing.T) {

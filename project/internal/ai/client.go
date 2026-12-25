@@ -16,7 +16,8 @@ import (
 	"lookout/internal/errs"
 )
 
-const DefaultModel = "claude-sonnet-5-5"
+// ModelPlaceholder — заглушка: справжню модель задає змінна LOOKOUT_AI_MODEL.
+const ModelPlaceholder = "MODEL_NAME"
 
 type Client struct {
 	APIKey  string
@@ -30,12 +31,15 @@ func NewClient(getenv func(string) string) (*Client, error) {
 	if key == "" {
 		return nil, fmt.Errorf("не задано змінну середовища ANTHROPIC_API_KEY: %w", errs.ErrInvalidConfig)
 	}
-	c := &Client{APIKey: key, Model: DefaultModel, BaseURL: "https://api.anthropic.com", HTTP: &http.Client{Timeout: 3 * time.Minute}}
+	c := &Client{APIKey: key, Model: ModelPlaceholder, BaseURL: "https://api.anthropic.com", HTTP: &http.Client{Timeout: 3 * time.Minute}}
 	if m := getenv("LOOKOUT_AI_MODEL"); m != "" {
 		c.Model = m
 	}
 	if u := getenv("LOOKOUT_AI_URL"); u != "" {
 		c.BaseURL = u
+	}
+	if c.Model == ModelPlaceholder {
+		return nil, fmt.Errorf("не задано модель у змінній середовища LOOKOUT_AI_MODEL: %w", errs.ErrInvalidConfig)
 	}
 	return c, nil
 }

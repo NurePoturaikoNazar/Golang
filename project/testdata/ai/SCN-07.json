@@ -5,7 +5,7 @@
   "req": "REQ-TRK-01",
   "status": "accepted",
   "reviewed_by": "Потурайко Назар",
-  "note": "Створено Claude Code під час розробки (не через gen-tests); очікує людського перегляду.",
+  "note": "",
   "frames": [
     {
       "dets": null

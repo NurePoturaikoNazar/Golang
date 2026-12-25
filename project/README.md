@@ -106,4 +106,4 @@ make lint
 
 ## Документація
 
-[Архітектура](docs/architecture.md) · [API](docs/api.md) · [Демо](docs/demo.md) · [Тестування з ШІ](docs/ai-testing.md) · [Бенчмарки](docs/bench.md) · [Ліцензії](docs/licenses.md) · [Вимоги](Rules/README.md) · [Журнал ШІ](AI_LOG.md)
+[Архітектура](docs/architecture.md) · [API](docs/api.md) · [Демо](docs/demo.md) · [Тестування з ШІ](docs/ai-testing.md) · [Бенчмарки](docs/bench.md) · [Ліцензії](docs/licenses.md) · [Вимоги](Rules/README.md)

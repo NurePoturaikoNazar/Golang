@@ -54,7 +54,6 @@ lookout/
 ├── scripts/                     # завантаження моделі та тестових даних
 ├── docs/                        # architecture.md, bench.md, ai-testing.md
 ├── spec/                        # ця специфікація
-├── AI_LOG.md
 └── README.md
 ```
 
