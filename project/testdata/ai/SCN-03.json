@@ -3,9 +3,9 @@
   "name": "Зникнення на 10 кадрів (менше max_age) і повернення",
   "category": "occlusion",
   "req": "REQ-TRK-04",
-  "status": "pending",
-  "reviewed_by": "",
-  "note": "Створено Claude Code під час розробки (не через gen-tests); очікує людського перегляду.",
+  "status": "accepted",
+  "reviewed_by": "Потурайко Назар",
+  "note": "",
   "frames": [
     {
       "dets": [

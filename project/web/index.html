@@ -313,11 +313,30 @@ function drawOverlay() {
   draft.forEach(([x, y], i) => { i ? g.lineTo(x * sx, y * sy) : g.moveTo(x * sx, y * sy); }); g.stroke();
   draft.forEach(([x, y]) => g.fillRect(x * sx - 3, y * sy - 3, 6, 6));
 }
+function crosses(p) {
+  const turn = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])), n = p.length;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) {
+    if (i === 0 && j === n - 1) continue;
+    const a = p[i], b = p[i + 1], c = p[j], d = p[(j + 1) % n];
+    if (turn(a, b, c) * turn(a, b, d) <= 0 && turn(c, d, a) * turn(c, d, b) <= 0) return true;
+  }
+  return false;
+}
+function untangle(p) {
+  if (!crosses(p)) return p;
+  const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cy = p.reduce((s, q) => s + q[1], 0) / p.length;
+  return [...p].sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+}
 ov.onclick = ev => {
   if (!mode) return;
-  draft.push(toFrame(ev, ov, frameSize.w, frameSize.h)); say("");
+  const pt = toFrame(ev, ov, frameSize.w, frameSize.h), near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 12;
+  say("");
+  if (mode === "zone" && draft.length >= 3 && near(pt, draft[0])) { $("bClose").onclick(); return; }
+  if (draft.length && near(pt, draft[draft.length - 1])) return;
+  draft.push(pt);
   if (mode === "line" && draft.length === 2) {
-    rules.lines.push({id: "line-" + (rules.lines.length + 1), a: draft[0], b: draft[1]}); draft = []; say("Line added. Press Save.");
+    let n = 1; while (rules.lines.some(l => l.id === "line-" + n)) n++;
+    rules.lines.push({id: "line-" + n, a: draft[0], b: draft[1]}); draft = []; say("Line added. Press Save.");
   }
   drawOverlay();
 };
@@ -327,20 +346,24 @@ $("mZone").onclick = () => setMode(mode === "zone" ? null : "zone");
 $("bClose").onclick = () => {
   if (mode !== "zone") return;
   if (draft.length < 3) { say("A polygon needs at least 3 points."); return; }
-  rules.zones.push({id: "zone-" + (rules.zones.length + 1), polygon: draft, dwell_seconds: 5, max_people: Math.max(0, parseInt($("maxPeople").value, 10) || 0)}); draft = []; drawOverlay(); say("Zone added. Press Save.");
+  let n = 1; while (rules.zones.some(z => z.id === "zone-" + n)) n++;
+  rules.zones.push({id: "zone-" + n, polygon: untangle(draft), dwell_seconds: 5, max_people: Math.max(0, parseInt($("maxPeople").value, 10) || 0)}); draft = []; drawOverlay(); say("Zone added. Press Save.");
 };
 $("bClear").onclick = () => { rules = {lines: [], zones: []}; draft = []; drawOverlay(); say("Rules cleared locally. Press Save."); };
 $("bSave").onclick = async () => {
   if (draft.length) { say("Finish the current polygon (Close polygon) or clear it."); return; }
-  try { rules = await api("/api/zones", {method: "PUT", body: JSON.stringify(rules)}); say("Saved."); } catch (e) { say(e.message); }
+  try { rules = await api("/api/zones", {method: "PUT", body: JSON.stringify(rules)}); say("Saved."); } catch (e) { const why = e.message; await loadRules(); say(why + " The last change was discarded."); }
 };
 $("bAdd").onclick = async () => {
   const spec = $("newSpec").value.trim(); if (!spec) return;
   try { await api("/api/sources", {method: "POST", body: JSON.stringify({spec})}); $("newSpec").value = ""; say(""); } catch (e) { say(e.message); }
 };
 
-async function init() {
+async function loadRules() {
   try { rules = Object.assign({lines: [], zones: []}, await api("/api/zones")); rules.lines = rules.lines || []; rules.zones = rules.zones || []; } catch (e) { say(e.message); }
+}
+async function init() {
+  await loadRules();
   try { alarmTypes = (await api("/api/alarm")).types; } catch (e) { say(e.message); }
   try { (await api("/api/events?limit=50")).reverse().forEach(e => events.push(e)); loadedUpTo = events.length ? events[0].id : 0; renderEvents(); } catch (_) {}
   const es = new EventSource("/api/events/stream");

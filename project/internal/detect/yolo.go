@@ -35,6 +35,20 @@ func prepare(img image.Image, modelSize int) (*image.RGBA, letterbox) {
 	nw, nh := int(float64(lb.srcW)*lb.scale), int(float64(lb.srcH)*lb.scale)
 	lb.padX, lb.padY = float64(modelSize-nw)/2, float64(modelSize-nh)/2
 	ox, oy := int(lb.padX), int(lb.padY)
+	if src, ok := img.(*image.RGBA); ok {
+		xs := make([]int, nw)
+		for x := range xs {
+			xs[x] = min(int(float64(x)/lb.scale), lb.srcW-1) * 4
+		}
+		for y := 0; y < nh; y++ {
+			from := src.Pix[src.PixOffset(b.Min.X, b.Min.Y+min(int(float64(y)/lb.scale), lb.srcH-1)):]
+			to := out.Pix[out.PixOffset(ox, oy+y):]
+			for x, i := range xs {
+				copy(to[x*4:x*4+4], from[i:i+4])
+			}
+		}
+		return out, lb
+	}
 	for y := 0; y < nh; y++ {
 		sy := b.Min.Y + min(int(float64(y)/lb.scale), lb.srcH-1)
 		for x := 0; x < nw; x++ {

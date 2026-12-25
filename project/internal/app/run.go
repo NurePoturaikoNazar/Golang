@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -163,6 +164,11 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	}
 
 	rs := analytics.NewRuleSet(rules)
+	workers := cfg.Int("workers")
+	if workers < 1 {
+		workers = max(1, runtime.NumCPU()/2)
+	}
+	detect.SetThreads(workers)
 	mgr, err := pipeline.NewManager(ctx, pipeline.Config{
 		Workers: cfg.Int("workers"), QueueSize: cfg.Int("queue"), NewDetector: newDet, NewTracker: newTracker,
 		Rules: rs, Sinks: sinks, HeatmapN: cfg.Int("heatmap"), Hysteresis: cfg.Float("hysteresis"),
