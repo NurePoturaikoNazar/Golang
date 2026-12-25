@@ -5,11 +5,14 @@ package detect
 import (
 	"fmt"
 	"image"
+	"runtime"
 
 	"gocv.io/x/gocv"
 
 	"lookout/internal/errs"
 )
+
+func SetThreads(workers int) { gocv.SetNumThreads(max(1, runtime.NumCPU()/(2*max(1, workers)))) }
 
 type gocvEngine struct{ net gocv.Net }
 
@@ -41,7 +44,7 @@ func (e *gocvEngine) run(img *image.RGBA) ([]float32, int, int, error) {
 		return nil, 0, 0, err
 	}
 	defer mat.Close()
-	blob := gocv.BlobFromImage(mat, 1.0/255.0, image.Pt(img.Bounds().Dx(), img.Bounds().Dy()), gocv.NewScalar(0, 0, 0, 0), false, false)
+	blob := gocv.BlobFromImage(mat, 1.0/255.0, image.Pt(img.Bounds().Dx(), img.Bounds().Dy()), gocv.NewScalar(0, 0, 0, 0), true, false)
 	defer blob.Close()
 	e.net.SetInput(blob, "")
 	out := e.net.Forward("")

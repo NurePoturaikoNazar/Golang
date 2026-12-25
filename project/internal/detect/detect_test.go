@@ -1,6 +1,7 @@
 package detect
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"image"
@@ -122,5 +123,21 @@ func TestDecodePose(t *testing.T) {
 	}
 	if decodePose(out, n, lb, Filter{Conf: 0.25, Classes: map[string]bool{"car": true}}) != nil {
 		t.Fatal("фільтр класів має відкидати person")
+	}
+}
+
+func TestPrepareFastPathMatchesGeneric(t *testing.T) {
+	src := image.NewRGBA(image.Rect(0, 0, 97, 61))
+	for i := range src.Pix {
+		src.Pix[i] = byte(i*7 + i/13)
+		if i%4 == 3 {
+			src.Pix[i] = 255
+		}
+	}
+	sub := src.SubImage(image.Rect(5, 3, 90, 50)).(*image.RGBA)
+	fast, lbf := prepare(sub, 64)
+	slow, lbs := prepare(struct{ image.Image }{sub}, 64)
+	if lbf != lbs || !bytes.Equal(fast.Pix, slow.Pix) {
+		t.Fatal("швидка гілка prepare дає інший результат")
 	}
 }

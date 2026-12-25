@@ -55,7 +55,7 @@ JSON-схема сценарію (system prompt) ─┘        │     (x-api-ke
 | same_point_classes | SCN-09 | 1 |
 | invalid_input (NaN, від'ємна ширина) | SCN-10 | 1 |
 
-**Чесний стан метрик.** Виклик Anthropic API через `gen-tests` у ході розробки **не виконувався** (у сесії не було ключа), тому «згенеровано через API / прийнято / відхилено» = 0 / 0 / 0. 11 сценаріїв вище створив агент Claude Code вручну (запис у [AI_LOG.md](../AI_LOG.md)); усі мають статус `pending`, і до їх приймання людиною `TestAIScenarios` нічого не запускає. Пробний прогін без приймання: `$env:LOOKOUT_AI_INCLUDE_PENDING=1; go test ./internal/track -run TestAIScenarios -v` — усі 22 підтести (11 сценаріїв × SORT/ByteTrack) пройшли. Сам виконавець сценаріїв перевіряється `TestAIScenarioRunnerSelfCheck`. Приймання: `lookout gen-tests --accept all --by "ПІБ"`.
+**Чесний стан метрик.** Виклик Anthropic API через `gen-tests` у ході розробки **не виконувався** (у сесії не було ключа), тому «згенеровано через API / прийнято / відхилено» = 0 / 0 / 0. 11 сценаріїв вище створив агент Claude Code вручну (запис у [AI_LOG.md](../AI_LOG.md)); 25.12.2026 усі 11 прийняті (рев'юер: Потурайко Назар), і `go test ./internal/track -run TestAIScenarios -v` проходить усі 22 підтести (11 сценаріїв × SORT/ByteTrack). Сам виконавець сценаріїв перевіряється `TestAIScenarioRunnerSelfCheck`.
 
 ## Висновок про користь і обмеження
 
